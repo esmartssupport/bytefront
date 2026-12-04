@@ -1,0 +1,719 @@
+/** ByteFront Engine v1.0 — generated 2026-12-04. Source files: engine/*.gs in the project repo. */
+var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
+function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
+
+
+// ===== Config.gs =====
+/**
+ * ByteFront Engine — Config
+ * Master Website Manager + 12 agent stages, running as a Google Apps Script bound to the
+ * "ByteFront Control Center" Google Sheet. Everything here is free-tier and runs in the blog
+ * owner's Google account; no tokens are stored anywhere except Script Properties (Gemini key).
+ */
+var BF = {
+  BLOG_ID: '5060384989911128106',
+  BLOG_URL: 'https://bytefront.blogspot.com',
+  SITE_NAME: 'ByteFront',
+  PUBLISHER: 'eSmarts Solution',
+  AUTHOR: 'ByteFront Editorial',
+  GEMINI_MODEL: 'gemini-2.5-flash',          // override in Config sheet if needed
+  GEMINI_ENDPOINT: 'https://generativelanguage.googleapis.com/v1beta/models/',
+  IMAGE_BASE: '',                             // e.g. https://cdn.jsdelivr.net/gh/esmartssolution07/bytefront@main/brand/featured/
+  CATEGORIES: ['AI News','AI Tools','Free AI Tools','Tutorials','Comparisons','Reviews','Productivity','Emerging Tech','Cybersecurity','AI Automation','ChatGPT','Claude AI','Google Gemini','Apps & Software','Future Tech','Artificial Intelligence','Guides'],
+  // Suggested content mix (percent) — adjust in Config sheet after real data arrives
+  MIX: { 'Tutorials': 30, 'Guides': 25, 'AI News': 20, 'Comparisons': 15, 'Productivity': 10 },
+  SENSITIVE: /\b(lawsuit|sued|court|election|politic|war|military|weapon|death|died|killed|suicide|abuse|harass|crypto(currency)? price|stock price|invest(ment)? advice|medical|diagnos|drug|casino|gambling|adult)\b/i
+};
+
+// Primary + reputable sources. Official blogs first (tier 1), publications second (tier 2).
+var SOURCES = [
+  { name: 'OpenAI News', url: 'https://openai.com/news/rss.xml', tier: 1 },
+  { name: 'Anthropic News', url: 'https://www.anthropic.com/rss.xml', tier: 1 },
+  { name: 'Google Blog (AI)', url: 'https://blog.google/technology/ai/rss/', tier: 1 },
+  { name: 'Google Keyword', url: 'https://blog.google/rss/', tier: 1 },
+  { name: 'Microsoft AI Blog', url: 'https://blogs.microsoft.com/ai/feed/', tier: 1 },
+  { name: 'Hugging Face Blog', url: 'https://huggingface.co/blog/feed.xml', tier: 1 },
+  { name: 'GitHub Blog', url: 'https://github.blog/feed/', tier: 1 },
+  { name: 'The Verge AI', url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml', tier: 2 },
+  { name: 'TechCrunch AI', url: 'https://techcrunch.com/category/artificial-intelligence/feed/', tier: 2 },
+  { name: 'Ars Technica AI', url: 'https://arstechnica.com/ai/feed/', tier: 2 },
+  { name: 'MIT Technology Review', url: 'https://www.technologyreview.com/feed/', tier: 2 },
+  { name: 'Google News: AI tools', url: 'https://news.google.com/rss/search?q=%22AI+tool%22+OR+%22AI+tools%22+when:2d&hl=en-US&gl=US&ceid=US:en', tier: 3 },
+  { name: 'Google News: ChatGPT Claude Gemini', url: 'https://news.google.com/rss/search?q=ChatGPT+OR+Claude+OR+Gemini+when:2d&hl=en-US&gl=US&ceid=US:en', tier: 3 }
+];
+
+// Evergreen seed queries for keyword discovery (long-tail via Google Suggest, no fabricated volumes)
+var SEEDS = ['how to use chatgpt', 'how to use claude ai', 'how to use gemini', 'best free ai tools', 'ai tools for', 'chatgpt vs', 'claude vs', 'ai automation for', 'how to automate', 'ai for students', 'ai for small business', 'notebooklm', 'ai agent', 'prompt engineering', 'ai image generator free', 'ai writing tool', 'ai note taking', 'ai email assistant', 'ai spreadsheet', 'ai cybersecurity'];
+
+function cfg_(key, fallback) {
+  var sh = ss_().getSheetByName('Config');
+  if (!sh) return fallback;
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) if (String(data[i][0]).trim() === key) {
+    var v = data[i][1];
+    if (v === '' || v === null) return fallback;
+    if (typeof fallback === 'boolean') return String(v).toLowerCase() === 'true';
+    if (typeof fallback === 'number') return Number(v);
+    return v;
+  }
+  return fallback;
+}
+
+var CONFIG_DEFAULTS = [
+  ['key', 'value', 'description'],
+  ['paused', 'false', 'Set true to pause all automation (research, writing, publishing). Monitoring continues.'],
+  ['emergency_stop', 'false', 'Set true to stop EVERYTHING including monitoring until reset.'],
+  ['auto_publish', 'false', 'false = draft-first (all articles saved as Blogger drafts for your approval). true = publish verified low-risk articles automatically.'],
+  ['max_articles_per_day', '2', 'Daily cap on new drafts/publications (1-3 recommended).'],
+  ['max_gemini_calls_per_day', '60', 'Safety cap under the free-tier quota.'],
+  ['gemini_model', 'gemini-2.5-flash', 'Model used for drafting and fact-checking.'],
+  ['research_items_per_run', '8', 'How many topic candidates to add to the queue per research run.'],
+  ['min_words', '700', 'Minimum article length accepted by QA.'],
+  ['image_base', '', 'Base URL for category featured images (jsDelivr/GitHub). Leave blank to publish without image.'],
+  ['report_email', '', 'Optional: email address for daily/weekly reports.'],
+  ['gsc_site', 'https://bytefront.blogspot.com/', 'Search Console property URL (after verification).']
+];
+
+// ===== Sheets.gs =====
+/** ByteFront Engine — Sheet storage, logging and persistent task records */
+var SHEETS = {
+  Config: ['key', 'value', 'description'],
+  Queue: ['id', 'status', 'created', 'category', 'topic', 'focus_keyword', 'angle', 'source_urls', 'source_name', 'tier', 'score', 'notes', 'draft_json_file', 'blogger_post_id', 'post_url', 'updated'],
+  Published: ['post_id', 'url', 'title', 'labels', 'published', 'last_updated', 'focus_keyword', 'word_count', 'status', 'last_checked', 'issues'],
+  Keywords: ['keyword', 'seed', 'first_seen', 'used_in_post', 'notes'],
+  Seen: ['fingerprint', 'title', 'first_seen'],
+  Log: ['time', 'agent', 'level', 'message', 'details'],
+  Dashboard: ['metric', 'value', 'updated'],
+  Reports: ['date', 'type', 'report'],
+  Approvals: ['queue_id', 'title', 'reason', 'post_url', 'decision (approve/reject)', 'decided']
+};
+
+function sheet_(name) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(SHEETS[name] || ['data']);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, (SHEETS[name] || ['data']).length).setFontWeight('bold');
+  }
+  return sh;
+}
+
+function ensureSheets() {
+  Object.keys(SHEETS).forEach(function (n) { sheet_(n); });
+  var cfg = sheet_('Config');
+  if (cfg.getLastRow() < 2) cfg.getRange(1, 1, CONFIG_DEFAULTS.length, 3).setValues(CONFIG_DEFAULTS);
+  var def = ss_().getSheetByName('Sheet1');
+  if (def && ss_().getSheets().length > 1) ss_().deleteSheet(def);
+}
+
+function log_(agent, level, message, details) {
+  try {
+    sheet_('Log').appendRow([new Date(), agent, level, String(message).slice(0, 500), details ? JSON.stringify(details).slice(0, 2000) : '']);
+  } catch (e) { console.log(agent + ' ' + level + ' ' + message); }
+  console.log('[' + agent + '] ' + level + ': ' + message);
+}
+
+function rows_(name) {
+  var sh = sheet_(name), last = sh.getLastRow();
+  if (last < 2) return [];
+  var head = SHEETS[name];
+  return sh.getRange(2, 1, last - 1, head.length).getValues().map(function (r, i) {
+    var o = { _row: i + 2 };
+    head.forEach(function (h, j) { o[h] = r[j]; });
+    return o;
+  });
+}
+
+function setCell_(name, row, col, value) {
+  var idx = SHEETS[name].indexOf(col) + 1;
+  if (idx > 0) sheet_(name).getRange(row, idx).setValue(value);
+}
+
+function appendObj_(name, obj) {
+  sheet_(name).appendRow(SHEETS[name].map(function (h) { return obj[h] === undefined ? '' : obj[h]; }));
+}
+
+function dash_(metric, value) {
+  var sh = sheet_('Dashboard'), data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) if (data[i][0] === metric) { sh.getRange(i + 1, 2, 1, 2).setValues([[value, new Date()]]); return; }
+  sh.appendRow([metric, value, new Date()]);
+}
+
+function fingerprint_(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(the|a|an|of|to|for|and|in|on|with|how|what|is|vs|your)\b/g, '').replace(/\s+/g, ' ').trim().split(' ').sort().slice(0, 8).join(' ');
+}
+
+function isSeen_(title) {
+  var fp = fingerprint_(title);
+  return rows_('Seen').some(function (r) { return r.fingerprint === fp; }) ||
+    rows_('Published').some(function (r) { return fingerprint_(r.title) === fp; }) ||
+    rows_('Queue').some(function (r) { return fingerprint_(r.topic) === fp; });
+}
+
+function markSeen_(title) { appendObj_('Seen', { fingerprint: fingerprint_(title), title: title, first_seen: new Date() }); }
+
+function today_() { return Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd'); }
+
+function countToday_(agent, needle) {
+  var t = today_();
+  return rows_('Log').filter(function (r) {
+    return r.agent === agent && Utilities.formatDate(new Date(r.time), 'Asia/Karachi', 'yyyy-MM-dd') === t && String(r.message).indexOf(needle) === 0;
+  }).length;
+}
+
+/** Drive folder for drafts/backups (created in the owner's Drive, private) */
+function folder_() {
+  var name = 'ByteFront Engine Data';
+  var it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+}
+function saveFile_(name, content) {
+  var f = folder_();
+  var ex = f.getFilesByName(name);
+  while (ex.hasNext()) ex.next().setTrashed(true);
+  return f.createFile(name, content, MimeType.PLAIN_TEXT).getId();
+}
+function readFile_(id) { return DriveApp.getFileById(id).getBlob().getDataAsString(); }
+
+// ===== Research.gs =====
+/** Agent 2 — International Trend Research + Agent 3 — Keyword Research & Content Strategy */
+
+function fetchFeed_(src) {
+  try {
+    var res = UrlFetchApp.fetch(src.url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (ByteFrontBot; +https://bytefront.blogspot.com)' } });
+    if (res.getResponseCode() !== 200) return [];
+    var doc = XmlService.parse(res.getContentText());
+    var root = doc.getRootElement(), items = [];
+    var atom = XmlService.getNamespace('http://www.w3.org/2005/Atom');
+    if (root.getName() === 'feed') {
+      root.getChildren('entry', atom).forEach(function (e) {
+        var link = e.getChildren('link', atom).map(function (l) { return l.getAttribute('href') ? l.getAttribute('href').getValue() : ''; }).filter(String)[0] || '';
+        items.push({ title: txt_(e.getChild('title', atom)), link: link, date: txt_(e.getChild('published', atom)) || txt_(e.getChild('updated', atom)), summary: txt_(e.getChild('summary', atom)) || txt_(e.getChild('content', atom)) });
+      });
+    } else {
+      var ch = root.getChild('channel');
+      if (ch) ch.getChildren('item').forEach(function (e) {
+        items.push({ title: txt_(e.getChild('title')), link: txt_(e.getChild('link')), date: txt_(e.getChild('pubDate')), summary: txt_(e.getChild('description')) });
+      });
+    }
+    return items.map(function (i) { i.source = src.name; i.tier = src.tier; i.summary = String(i.summary || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400); return i; });
+  } catch (e) { log_('Research', 'WARN', 'Feed failed: ' + src.name, { error: String(e) }); return []; }
+}
+function txt_(el) { return el ? el.getText().trim() : ''; }
+
+var TOPIC_HINTS = [
+  [/\b(tutorial|how to|guide|step)/i, 'Tutorials'], [/\b(vs\.?|versus|compared|comparison|alternative)/i, 'Comparisons'],
+  [/\b(review|hands-on|tested)/i, 'Reviews'], [/\b(free|open[- ]source|no cost)/i, 'Free AI Tools'],
+  [/\b(security|phishing|scam|breach|malware|privacy)/i, 'Cybersecurity'], [/\b(agent|automation|workflow|automate)/i, 'AI Automation'],
+  [/\b(productivity|notes|email|calendar|spreadsheet)/i, 'Productivity'], [/\b(robot|quantum|chip|glasses|wearable|future)/i, 'Emerging Tech'],
+  [/\bchatgpt|openai\b/i, 'ChatGPT'], [/\bclaude|anthropic\b/i, 'Claude AI'], [/\bgemini\b/i, 'Google Gemini']
+];
+
+function scoreItem_(it) {
+  var s = 0, title = it.title + ' ' + it.summary;
+  s += (4 - it.tier) * 3;                                              // official sources first
+  var age = it.date ? (Date.now() - new Date(it.date).getTime()) / 36e5 : 48;
+  s += age < 24 ? 5 : age < 72 ? 3 : 0;                                // freshness
+  if (/\b(launch|announce|introduc|release|new|update|available|free)\b/i.test(title)) s += 3;
+  if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
+  if (BF.SENSITIVE.test(title)) s -= 6;
+  if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
+  return s;
+}
+
+function categorise_(it) {
+  var t = it.title + ' ' + it.summary;
+  for (var i = 0; i < TOPIC_HINTS.length; i++) if (TOPIC_HINTS[i][0].test(t)) return TOPIC_HINTS[i][1];
+  return 'AI News';
+}
+
+/** Research run: pull feeds, score, dedupe, add candidates to Queue. */
+function runResearch() {
+  if (stopped_()) return;
+  var want = cfg_('research_items_per_run', 8), all = [];
+  SOURCES.forEach(function (s) { all = all.concat(fetchFeed_(s)); });
+  all = all.filter(function (i) { return i.title && i.link; });
+  all.forEach(function (i) { i.score = scoreItem_(i); });
+  all.sort(function (a, b) { return b.score - a.score; });
+  var added = 0;
+  for (var i = 0; i < all.length && added < want; i++) {
+    var it = all[i];
+    if (it.score < 6 || isSeen_(it.title)) continue;
+    var cat = categorise_(it);
+    var id = 'Q' + Utilities.formatDate(new Date(), 'UTC', 'yyMMddHHmm') + '-' + (added + 1);
+    appendObj_('Queue', { id: id, status: 'candidate', created: new Date(), category: cat, topic: it.title, focus_keyword: '', angle: it.summary, source_urls: it.link, source_name: it.source, tier: it.tier, score: it.score, updated: new Date() });
+    markSeen_(it.title); added++;
+  }
+  // Evergreen balance: ensure the queue always has evergreen tutorial/guide candidates from keyword research
+  var ever = rows_('Queue').filter(function (r) { return r.status === 'candidate' && /Tutorials|Guides|Comparisons|Free AI Tools/.test(r.category); }).length;
+  if (ever < 3) addEvergreenCandidates_(3 - ever);
+  log_('Research', 'INFO', 'Research run complete', { fetched: all.length, added: added });
+  dash_('Queue candidates', rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).length);
+}
+
+/** Google Suggest (public autocomplete endpoint) for long-tail ideas — real queries people type, no invented volumes. */
+function suggest_(q) {
+  try {
+    var r = UrlFetchApp.fetch('https://suggestqueries.google.com/complete/search?client=firefox&hl=en&q=' + encodeURIComponent(q), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return [];
+    return JSON.parse(r.getContentText())[1] || [];
+  } catch (e) { return []; }
+}
+
+function runKeywords() {
+  if (stopped_()) return;
+  var known = {}; rows_('Keywords').forEach(function (r) { known[r.keyword] = true; });
+  var added = 0, seeds = SEEDS.slice().sort(function () { return Math.random() - 0.5; }).slice(0, 6);
+  seeds.forEach(function (seed) {
+    suggest_(seed).forEach(function (k) {
+      if (!known[k] && k.length > 10 && !BF.SENSITIVE.test(k)) { appendObj_('Keywords', { keyword: k, seed: seed, first_seen: new Date() }); known[k] = true; added++; }
+    });
+    Utilities.sleep(400);
+  });
+  log_('Keywords', 'INFO', 'Keyword discovery complete', { added: added });
+}
+
+function addEvergreenCandidates_(n) {
+  var kws = rows_('Keywords').filter(function (r) { return !r.used_in_post; });
+  kws.sort(function () { return Math.random() - 0.5; });
+  var added = 0;
+  for (var i = 0; i < kws.length && added < n; i++) {
+    var k = kws[i].keyword;
+    if (isSeen_(k)) continue;
+    var cat = /\bvs\b|versus|alternative/.test(k) ? 'Comparisons' : /^how to|tutorial|guide/.test(k) ? 'Tutorials' : /free/.test(k) ? 'Free AI Tools' : 'Guides';
+    var id = 'E' + Utilities.formatDate(new Date(), 'UTC', 'yyMMddHHmm') + '-' + (added + 1);
+    appendObj_('Queue', { id: id, status: 'candidate', created: new Date(), category: cat, topic: k, focus_keyword: k, angle: 'Evergreen search query from Google Suggest', source_urls: '', source_name: 'keyword-research', tier: 2, score: 8, updated: new Date() });
+    setCell_('Keywords', kws[i]._row, 'used_in_post', id);
+    markSeen_(k); added++;
+  }
+}
+
+// ===== Writer.gs =====
+/** Agent 4 — Content Writing, Agent 5 — Fact-Checking, Agents 7/8/9 — SEO/AEO/GEO build (Gemini free tier) */
+
+function geminiKey_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || ''; }
+
+function gemini_(prompt, jsonSchema) {
+  if (!geminiKey_()) throw new Error('GEMINI_API_KEY not set in Script Properties');
+  if (countToday_('Gemini', 'call') >= cfg_('max_gemini_calls_per_day', 60)) throw new Error('Daily Gemini call cap reached');
+  var model = cfg_('gemini_model', BF.GEMINI_MODEL);
+  var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 8192 } };
+  if (jsonSchema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = jsonSchema; }
+  var res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + model + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+  log_('Gemini', 'INFO', 'call ' + model, { status: res.getResponseCode() });
+  if (res.getResponseCode() === 429) throw new Error('Gemini quota exceeded (429) — pausing until next run');
+  if (res.getResponseCode() !== 200) throw new Error('Gemini error ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  var out = JSON.parse(res.getContentText());
+  var text = out.candidates && out.candidates[0] && out.candidates[0].content.parts.map(function (p) { return p.text; }).join('');
+  if (!text) throw new Error('Empty Gemini response');
+  return jsonSchema ? JSON.parse(text) : text;
+}
+
+/** Fetch readable text from a source URL (primary-source grounding for the writer and fact-checker). */
+function pageText_(url, maxChars) {
+  try {
+    var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (ByteFrontBot)' } });
+    if (r.getResponseCode() !== 200) return '';
+    var h = r.getContentText();
+    h = h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<nav[\s\S]*?<\/nav>|<footer[\s\S]*?<\/footer>/gi, ' ');
+    var m = /<article[\s\S]*?<\/article>|<main[\s\S]*?<\/main>/i.exec(h); if (m) h = m[0];
+    return h.replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxChars || 6000);
+  } catch (e) { return ''; }
+}
+
+var ARTICLE_SCHEMA = {
+  type: 'OBJECT', properties: {
+    title: { type: 'STRING' }, description: { type: 'STRING' }, focus_keyword: { type: 'STRING' },
+    labels: { type: 'ARRAY', items: { type: 'STRING' } },
+    direct_answer: { type: 'STRING' },
+    body_html: { type: 'STRING' },
+    takeaways: { type: 'ARRAY', items: { type: 'STRING' } },
+    faq: { type: 'ARRAY', items: { type: 'OBJECT', properties: { q: { type: 'STRING' }, a: { type: 'STRING' } }, required: ['q', 'a'] } },
+    sources: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, url: { type: 'STRING' } }, required: ['title', 'url'] } },
+    image_alt: { type: 'STRING' }
+  }, required: ['title', 'description', 'focus_keyword', 'labels', 'direct_answer', 'body_html', 'takeaways', 'faq', 'sources', 'image_alt']
+};
+
+function writerPrompt_(q, research, internal) {
+  return [
+    'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
+    'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
+    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: as long as the reader needs (700-1500 words). (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible.',
+    'INTERNAL LINKS (title | url):\n' + internal,
+    'RESEARCH MATERIAL:\n' + research
+  ].join('\n\n');
+}
+
+function internalLinks_(category) {
+  var pub = rows_('Published').filter(function (r) { return r.status === 'live'; });
+  pub.sort(function (a, b) { return (String(b.labels).indexOf(category) > -1) - (String(a.labels).indexOf(category) > -1); });
+  return pub.slice(0, 12).map(function (r) { return r.title + ' | ' + r.url; }).join('\n') || '(none yet)';
+}
+
+function gatherResearch_(q) {
+  var urls = String(q.source_urls || '').split(/[\s,]+/).filter(String).slice(0, 3), parts = [];
+  urls.forEach(function (u) { var t = pageText_(u, 5000); if (t) parts.push('SOURCE: ' + u + '\n' + t); });
+  // Add Google News context for the topic (titles + links only; the writer may cite those URLs)
+  try {
+    var feed = fetchFeed_({ name: 'gnews', url: 'https://news.google.com/rss/search?q=' + encodeURIComponent(q.topic) + '&hl=en-US&gl=US&ceid=US:en', tier: 3 }).slice(0, 6);
+    if (feed.length) parts.push('RELATED COVERAGE (title — url):\n' + feed.map(function (i) { return i.title + ' — ' + i.link; }).join('\n'));
+  } catch (e) {}
+  return parts.join('\n\n---\n\n') || 'No source text could be fetched. Write only general, widely-known, verifiable information and cite official product pages.';
+}
+
+/** Draft the next candidate in the queue. Saves JSON to Drive and moves status to "drafted". */
+function runWriter() {
+  if (stopped_()) return;
+  if (countToday_('Writer', 'drafted') >= cfg_('max_articles_per_day', 2)) return log_('Writer', 'INFO', 'Daily article cap reached');
+  var cand = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; })[0];
+  if (!cand) return log_('Writer', 'INFO', 'No candidates in queue');
+  setCell_('Queue', cand._row, 'status', 'writing');
+  try {
+    var research = gatherResearch_(cand);
+    var art = gemini_(writerPrompt_(cand, research, internalLinks_(cand.category)), ARTICLE_SCHEMA);
+    art.queue_id = cand.id; art.category = cand.category; art.research_excerpt = research.slice(0, 12000);
+    var fid = saveFile_(cand.id + '-draft.json', JSON.stringify(art));
+    setCell_('Queue', cand._row, 'draft_json_file', fid);
+    setCell_('Queue', cand._row, 'focus_keyword', art.focus_keyword);
+    setCell_('Queue', cand._row, 'status', 'drafted');
+    setCell_('Queue', cand._row, 'updated', new Date());
+    log_('Writer', 'INFO', 'drafted ' + cand.id, { title: art.title });
+  } catch (e) {
+    setCell_('Queue', cand._row, 'status', 'candidate'); setCell_('Queue', cand._row, 'notes', 'writer error: ' + e);
+    log_('Writer', 'ERROR', 'Draft failed ' + cand.id, { error: String(e) });
+  }
+}
+
+var CHECK_SCHEMA = { type: 'OBJECT', properties: { verdict: { type: 'STRING' }, unsupported_claims: { type: 'ARRAY', items: { type: 'STRING' } }, fixes_html: { type: 'STRING' }, sensitive: { type: 'BOOLEAN' }, notes: { type: 'STRING' } }, required: ['verdict', 'unsupported_claims', 'sensitive', 'notes'] };
+
+/** Fact-check the newest draft: claims vs. research material, source URL liveness, length, sensitivity. */
+function runFactCheck() {
+  if (stopped_()) return;
+  var d = rows_('Queue').filter(function (r) { return r.status === 'drafted'; })[0];
+  if (!d) return;
+  setCell_('Queue', d._row, 'status', 'checking');
+  try {
+    var art = JSON.parse(readFile_(d.draft_json_file));
+    var words = art.body_html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length;
+    var issues = [];
+    if (words < cfg_('min_words', 700)) issues.push('too short: ' + words + ' words');
+    // URL liveness
+    art.sources = (art.sources || []).filter(function (s) {
+      try { var r = UrlFetchApp.fetch(s.url, { muteHttpExceptions: true, followRedirects: true }); return r.getResponseCode() < 400; } catch (e) { return false; }
+    });
+    if (art.sources.length < 1) issues.push('no live sources');
+    var check = gemini_(['You are the Fact-Checking and Editorial Quality Agent. Compare the ARTICLE against the RESEARCH MATERIAL.',
+      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim).',
+      'ARTICLE TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + (art.research_excerpt || '')].join('\n\n'), CHECK_SCHEMA);
+    if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
+    if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
+    var sensitive = !!check.sensitive || BF.SENSITIVE.test(art.title);
+    saveFile_(d.id + '-draft.json', JSON.stringify(art));
+    setCell_('Queue', d._row, 'draft_json_file', folder_().getFilesByName(d.id + '-draft.json').next().getId());
+    if (issues.length) {
+      setCell_('Queue', d._row, 'status', 'rejected'); setCell_('Queue', d._row, 'notes', issues.join(' | '));
+      log_('FactCheck', 'WARN', 'Rejected ' + d.id, { issues: issues });
+    } else {
+      setCell_('Queue', d._row, 'status', sensitive ? 'needs_approval' : 'verified');
+      setCell_('Queue', d._row, 'notes', check.notes);
+      if (sensitive) appendObj_('Approvals', { queue_id: d.id, title: art.title, reason: 'Sensitive/controversial topic — human approval required' });
+      log_('FactCheck', 'INFO', 'Verified ' + d.id + (sensitive ? ' (needs approval)' : ''), { words: words });
+    }
+    setCell_('Queue', d._row, 'updated', new Date());
+  } catch (e) {
+    setCell_('Queue', d._row, 'status', 'drafted'); log_('FactCheck', 'ERROR', 'Check failed ' + d.id, { error: String(e) });
+  }
+}
+
+/** Agents 7/8/9 — assemble final HTML with answer box, takeaways, FAQ (FAQPage schema is generated by the theme), sources. */
+function buildHtml_(art) {
+  var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var img = '';
+  var base = cfg_('image_base', BF.IMAGE_BASE);
+  if (base) img = '<img alt="' + esc(art.image_alt || art.title) + '" src="' + base + encodeURIComponent(art.category.toLowerCase().replace(/[^a-z0-9]+/g, '-')) + '.jpg" width="1200" height="675" />';
+  var h = img;
+  h += '<div class="bf-answer"><strong>In short:</strong> ' + art.direct_answer + '</div>';
+  h += art.body_html;
+  if (art.takeaways && art.takeaways.length) h += '<div class="bf-takeaways"><h2>Key takeaways</h2><ul>' + art.takeaways.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>';
+  if (art.faq && art.faq.length) h += '<div class="bf-faq"><h2>Frequently asked questions</h2>' + art.faq.map(function (f) { return '<details><summary>' + esc(f.q) + '</summary><p>' + f.a + '</p></details>'; }).join('') + '</div>';
+  if (art.sources && art.sources.length) h += '<div class="bf-sources"><h2>Sources</h2><ol>' + art.sources.map(function (s) { return '<li><a href="' + esc(s.url) + '" rel="noopener" target="_blank">' + esc(s.title) + '</a></li>'; }).join('') + '</ol></div>';
+  return h;
+}
+
+// ===== Publish.gs =====
+/** Agent 10 — Blogger Publishing (official Blogger API v3, authorised with the owner's own account) */
+
+function bloggerApi_(method, path, payload, params) {
+  var url = 'https://www.googleapis.com/blogger/v3/blogs/' + BF.BLOG_ID + path + (params ? '?' + params : '');
+  var opt = { method: method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+  if (payload) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(payload); }
+  var res = UrlFetchApp.fetch(url, opt);
+  if (res.getResponseCode() >= 300) throw new Error('Blogger API ' + res.getResponseCode() + ' ' + path + ': ' + res.getContentText().slice(0, 300));
+  var t = res.getContentText();
+  return t ? JSON.parse(t) : {};
+}
+
+function listPosts_(status) {
+  var out = [], token = '';
+  do {
+    var r = bloggerApi_('get', '/posts', null, 'maxResults=50&fetchBodies=false&status=' + (status || 'live') + (token ? '&pageToken=' + token : ''));
+    out = out.concat(r.items || []); token = r.nextPageToken || '';
+  } while (token);
+  return out;
+}
+
+function titleExists_(title) {
+  var fp = fingerprint_(title);
+  return listPosts_('live').concat(listPosts_('draft')).some(function (p) { return fingerprint_(p.title) === fp; });
+}
+
+/** Publish (or save as draft) the next verified article. Draft-first unless auto_publish=true. */
+function runPublish() {
+  if (stopped_()) return;
+  var q = rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'approved'; })[0];
+  if (!q) return;
+  if (countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return log_('Publisher', 'INFO', 'Daily publish cap reached');
+  setCell_('Queue', q._row, 'status', 'publishing');
+  try {
+    var art = JSON.parse(readFile_(q.draft_json_file));
+    if (titleExists_(art.title)) { setCell_('Queue', q._row, 'status', 'duplicate'); return log_('Publisher', 'WARN', 'Duplicate title skipped', { title: art.title }); }
+    var labels = (art.labels || []).filter(function (l) { return BF.CATEGORIES.indexOf(l) > -1; });
+    if (labels.indexOf(q.category) === -1) labels.unshift(q.category);
+    // draft-first: only auto_publish=true OR an explicit human approval publishes live
+    var asDraft = !(cfg_('auto_publish', false) || q.status === 'approved');
+    var post = bloggerApi_('post', '/posts', { kind: 'blogger#post', title: art.title, content: buildHtml_(art), labels: labels }, 'isDraft=' + asDraft);
+    var words = art.body_html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length;
+    setCell_('Queue', q._row, 'status', asDraft ? 'draft_in_blogger' : 'published');
+    setCell_('Queue', q._row, 'blogger_post_id', post.id); setCell_('Queue', q._row, 'post_url', post.url || ''); setCell_('Queue', q._row, 'updated', new Date());
+    appendObj_('Published', { post_id: post.id, url: post.url || '', title: art.title, labels: labels.join(', '), published: post.published || '', last_updated: post.updated || '', focus_keyword: art.focus_keyword, word_count: words, status: asDraft ? 'draft' : 'live' });
+    log_('Publisher', 'INFO', 'posted ' + q.id + (asDraft ? ' as DRAFT' : ' LIVE'), { title: art.title, url: post.url });
+  } catch (e) {
+    setCell_('Queue', q._row, 'status', 'verified'); setCell_('Queue', q._row, 'notes', 'publish error: ' + e);
+    log_('Publisher', 'ERROR', 'Publish failed ' + q.id, { error: String(e) });
+  }
+}
+
+/** Process decisions in the Approvals sheet (approve/reject) */
+function runApprovals() {
+  rows_('Approvals').forEach(function (a) {
+    var dec = String(a['decision (approve/reject)'] || '').toLowerCase().trim();
+    if (!dec || a.decided) return;
+    var q = rows_('Queue').filter(function (r) { return r.id === a.queue_id; })[0];
+    if (q) { setCell_('Queue', q._row, 'status', dec === 'approve' ? 'approved' : 'rejected'); setCell_('Queue', q._row, 'updated', new Date()); }
+    setCell_('Approvals', a._row, 'decided', new Date());
+    log_('Manager', 'INFO', 'Approval processed: ' + a.queue_id + ' → ' + dec);
+  });
+}
+
+/** Sync the Published sheet with Blogger (catches drafts you published manually in the Blogger UI). */
+function syncPublished() {
+  var live = listPosts_('live'), known = {};
+  rows_('Published').forEach(function (r) { known[String(r.post_id)] = r; });
+  live.forEach(function (p) {
+    if (known[String(p.id)]) {
+      if (known[String(p.id)].status !== 'live') { setCell_('Published', known[String(p.id)]._row, 'status', 'live'); setCell_('Published', known[String(p.id)]._row, 'url', p.url); setCell_('Published', known[String(p.id)]._row, 'published', p.published); }
+    } else {
+      appendObj_('Published', { post_id: p.id, url: p.url, title: p.title, labels: (p.labels || []).join(', '), published: p.published, last_updated: p.updated, status: 'live' });
+    }
+  });
+  dash_('Published articles (live)', live.length);
+  dash_('Draft articles (Blogger)', listPosts_('draft').length);
+}
+
+/** Weekly backup: full JSON export of posts + pages to Drive. */
+function runBackup() {
+  var posts = [], token = '';
+  do { var r = bloggerApi_('get', '/posts', null, 'maxResults=50&status=live&status=draft' + (token ? '&pageToken=' + token : '')); posts = posts.concat(r.items || []); token = r.nextPageToken || ''; } while (token);
+  var pages = bloggerApi_('get', '/pages', null, 'fetchBodies=true').items || [];
+  var name = 'backup-' + today_() + '.json';
+  var id = saveFile_(name, JSON.stringify({ exported: new Date(), posts: posts, pages: pages }));
+  log_('Manager', 'INFO', 'Backup saved to Drive: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
+  dash_('Last backup', today_());
+}
+
+// ===== Monitor.gs =====
+/** Agent 11/12/13 support — Monitoring, Search Console, content refresh checks, AdSense readiness, reports */
+
+function head_(url) {
+  try { var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (ByteFrontBot)' } }); return r.getResponseCode(); } catch (e) { return 0; }
+}
+
+/** Site health: homepage, sitemap, robots, feed, recent posts' outbound links. */
+function runMonitor() {
+  if (cfg_('emergency_stop', false)) return;
+  var checks = { 'Homepage': head_(BF.BLOG_URL + '/'), 'Sitemap': head_(BF.BLOG_URL + '/sitemap.xml'), 'Robots': head_(BF.BLOG_URL + '/robots.txt'), 'Feed': head_(BF.BLOG_URL + '/feeds/posts/default') };
+  var bad = Object.keys(checks).filter(function (k) { return checks[k] !== 200; });
+  dash_('Website health', bad.length ? 'ISSUES: ' + bad.join(', ') : 'OK');
+  // Broken-link check on up to 5 least-recently-checked live posts
+  var pub = rows_('Published').filter(function (r) { return r.status === 'live' && r.url; });
+  pub.sort(function (a, b) { return new Date(a.last_checked || 0) - new Date(b.last_checked || 0); });
+  pub.slice(0, 5).forEach(function (p) {
+    var html = '';
+    try { html = UrlFetchApp.fetch(p.url, { muteHttpExceptions: true }).getContentText(); } catch (e) {}
+    var m = /<div class="post-body"[\s\S]*?<\/div>\s*<div class="ad-slot"/i.exec(html);
+    var body = m ? m[0] : html;
+    var links = (body.match(/href="(https?:\/\/[^"]+)"/g) || []).map(function (h) { return h.slice(6, -1); }).filter(function (u, i, a) { return a.indexOf(u) === i && u.indexOf('blogspot.com') === -1 && u.indexOf('google.com') === -1; }).slice(0, 15);
+    var broken = links.filter(function (u) { var c = head_(u); return c === 0 || c === 404 || c === 410; });
+    setCell_('Published', p._row, 'last_checked', new Date());
+    setCell_('Published', p._row, 'issues', broken.length ? 'broken links: ' + broken.join(' ') : '');
+    if (broken.length) log_('Maintenance', 'WARN', 'Broken links in ' + p.title, { broken: broken });
+  });
+  // Blogger pageviews (official API)
+  try {
+    var pv = bloggerApi_('get', '/pageviews', null, 'range=7DAYS&range=30DAYS&range=all');
+    (pv.counts || []).forEach(function (c) { dash_('Pageviews ' + c.timeRange, c.count); });
+  } catch (e) { log_('Monitor', 'WARN', 'Pageviews unavailable', { error: String(e) }); }
+  dash_('Last monitor run', new Date());
+  log_('Monitor', 'INFO', 'Monitor run complete', checks);
+}
+
+/** Search Console (after the property is verified in the owner's account). */
+function runSearchConsole() {
+  var site = cfg_('gsc_site', BF.BLOG_URL + '/');
+  var end = new Date(), start = new Date(end.getTime() - 28 * 864e5);
+  var fmt = function (d) { return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd'); };
+  var q = function (dims) {
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(site) + '/searchAnalytics/query', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: JSON.stringify({ startDate: fmt(start), endDate: fmt(end), dimensions: dims, rowLimit: 10 }) });
+    if (r.getResponseCode() !== 200) throw new Error('GSC ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+    return JSON.parse(r.getContentText()).rows || [];
+  };
+  try {
+    var tot = q([]);
+    var t = tot[0] || { clicks: 0, impressions: 0, ctr: 0, position: 0 };
+    dash_('GSC clicks (28d)', t.clicks); dash_('GSC impressions (28d)', t.impressions); dash_('GSC CTR (28d)', Math.round(t.ctr * 1000) / 10 + '%'); dash_('GSC avg position (28d)', Math.round(t.position * 10) / 10);
+    dash_('Top queries (28d)', q(['query']).map(function (r) { return r.keys[0] + ' (' + r.clicks + ')'; }).join('; '));
+    dash_('Top countries (28d)', q(['country']).map(function (r) { return r.keys[0].toUpperCase() + ' (' + r.clicks + ')'; }).join('; '));
+    dash_('Top pages (28d)', q(['page']).map(function (r) { return r.keys[0].replace(BF.BLOG_URL, '') + ' (' + r.clicks + ')'; }).join('; '));
+    dash_('Devices (28d)', q(['device']).map(function (r) { return r.keys[0] + ' (' + r.clicks + ')'; }).join('; '));
+    log_('SEO', 'INFO', 'Search Console synced');
+  } catch (e) { dash_('Search Console', 'Not available yet: ' + String(e).slice(0, 120)); }
+}
+
+/** Agent 12 — flag articles for refresh (older than 90 days, or with issues). */
+function runRefreshScan() {
+  var now = Date.now(), flagged = [];
+  rows_('Published').forEach(function (p) {
+    if (p.status !== 'live') return;
+    var age = (now - new Date(p.last_updated || p.published).getTime()) / 864e5;
+    if (age > 90 || (p.issues && String(p.issues).length)) flagged.push(p.title + (p.issues ? ' — ' + p.issues : ' — ' + Math.round(age) + ' days old'));
+  });
+  dash_('Articles needing refresh', flagged.length ? flagged.join(' | ') : 'none');
+}
+
+/** Agent 13 — AdSense readiness checklist (real checks where possible; never fabricates). */
+function runAdsenseReadiness() {
+  var pages = ['/p/about.html', '/p/contact.html', '/p/privacy-policy.html', '/p/terms.html', '/p/disclaimer.html', '/p/cookie-policy.html'];
+  var missing = pages.filter(function (p) { return head_(BF.BLOG_URL + p) !== 200; });
+  var live = rows_('Published').filter(function (r) { return r.status === 'live'; }).length;
+  var items = [
+    ['Required pages present', missing.length ? 'NO (' + missing.join(', ') + ')' : 'YES'],
+    ['Original articles live', live + ' (target: 20-30 before applying)'],
+    ['Site public & indexable', head_(BF.BLOG_URL + '/') === 200 ? 'YES' : 'NO'],
+    ['Privacy policy mentions AdSense cookies', 'YES (template)'],
+    ['EU consent notice', 'Blogger default notice enabled (verify display in EU)'],
+    ['Search Console verified', String(cfg_('gsc_verified', 'unknown'))],
+    ['Minimum age of site', 'Google reviews new sites; many approvals take 2-4+ weeks of consistent publishing'],
+    ['Traffic', 'Genuine organic traffic recommended before applying; no bought traffic']
+  ];
+  dash_('AdSense readiness', items.map(function (i) { return i[0] + ': ' + i[1]; }).join(' | '));
+  return items;
+}
+
+function buildReport_(type) {
+  var live = rows_('Published').filter(function (r) { return r.status === 'live'; }).length;
+  var q = rows_('Queue'), counts = {};
+  q.forEach(function (r) { counts[r.status] = (counts[r.status] || 0) + 1; });
+  var errs = rows_('Log').filter(function (r) { return r.level === 'ERROR' && (Date.now() - new Date(r.time).getTime()) < (type === 'weekly' ? 7 : 1) * 864e5; });
+  var dash = {}; rows_('Dashboard').forEach(function (r) { dash[r.metric] = r.value; });
+  var lines = ['# ByteFront ' + type + ' report — ' + today_(), '', 'Live articles: ' + live, 'Queue: ' + JSON.stringify(counts), 'Website health: ' + (dash['Website health'] || 'n/a'), 'Pageviews 7d/30d/all: ' + [dash['Pageviews 7DAYS'], dash['Pageviews 30DAYS'], dash['Pageviews all']].join(' / '), 'GSC clicks/impressions (28d): ' + (dash['GSC clicks (28d)'] || 'n/a') + ' / ' + (dash['GSC impressions (28d)'] || 'n/a'), 'Top queries: ' + (dash['Top queries (28d)'] || 'n/a'), 'Gemini calls today: ' + countToday_('Gemini', 'call'), 'Errors: ' + errs.length + (errs.length ? ' — ' + errs.slice(0, 5).map(function (e) { return e.message; }).join('; ') : ''), 'Pending approvals: ' + rows_('Approvals').filter(function (a) { return !a.decided; }).length, 'Refresh needed: ' + (dash['Articles needing refresh'] || 'n/a'), 'AdSense readiness: ' + (dash['AdSense readiness'] || 'n/a')];
+  var rep = lines.join('\n');
+  appendObj_('Reports', { date: new Date(), type: type, report: rep });
+  var to = cfg_('report_email', '');
+  if (to) try { MailApp.sendEmail(to, 'ByteFront ' + type + ' report ' + today_(), rep); } catch (e) {}
+  return rep;
+}
+
+// ===== Manager.gs =====
+/** Agent 1 — Master Website Manager: orchestration, schedules, controls, reports */
+
+function stopped_() {
+  if (cfg_('emergency_stop', false)) { console.log('EMERGENCY STOP active'); return true; }
+  if (cfg_('paused', false)) { console.log('Automation paused'); return true; }
+  return false;
+}
+
+/** Hourly tick — runs the pipeline stages in order with limited retries and error isolation. */
+function tick() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    if (cfg_('emergency_stop', false)) return;
+    var hour = Number(Utilities.formatDate(new Date(), 'Asia/Karachi', 'H'));
+    var stages = [];
+    if (!cfg_('paused', false)) {
+      stages.push(['Approvals', runApprovals]);
+      if (hour % 6 === 1) stages.push(['Research', runResearch]);          // 4x/day
+      if (hour === 3) stages.push(['Keywords', runKeywords]);              // daily
+      stages.push(['Writer', runWriter]);                                   // capped per day
+      stages.push(['FactCheck', runFactCheck]);
+      stages.push(['Publisher', runPublish]);
+    }
+    if (hour % 4 === 0) stages.push(['Monitor', runMonitor]);              // 6x/day
+    if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
+    stages.push(['Sync', syncPublished]);
+    stages.forEach(function (s) {
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        try { s[1](); break; } catch (e) { log_(s[0], 'ERROR', 'Stage failed (attempt ' + attempt + ')', { error: String(e) }); if (/quota|cap reached|429/i.test(String(e))) break; Utilities.sleep(2000); }
+      }
+    });
+    dash_('Last tick', new Date());
+    dash_('Automation status', cfg_('paused', false) ? 'PAUSED' : 'RUNNING (' + (cfg_('auto_publish', false) ? 'auto-publish' : 'draft-first') + ')');
+  } finally { lock.releaseLock(); }
+}
+
+function dailyReport() { buildReport_('daily'); }
+function weeklyReport() { buildReport_('weekly'); runBackup(); }
+
+/** One-time setup: create sheets, triggers, and verify Blogger access. Run this from the editor once. */
+function setup() {
+  ensureSheets();
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('tick').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('dailyReport').timeBased().atHour(7).everyDays(1).inTimezone('Asia/Karachi').create();
+  ScriptApp.newTrigger('weeklyReport').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).inTimezone('Asia/Karachi').create();
+  var blog = bloggerApi_('get', '', null, '');
+  log_('Manager', 'INFO', 'Setup complete — connected to blog: ' + blog.name + ' (' + blog.url + ')');
+  dash_('Blog', blog.url); dash_('Gemini key set', geminiKey_() ? 'YES' : 'NO — add GEMINI_API_KEY in Project Settings > Script Properties');
+  syncPublished(); runMonitor(); runAdsenseReadiness();
+  ss_().toast('ByteFront Engine is set up. Hourly automation is active (draft-first).', 'ByteFront', 8);
+}
+
+/** Spreadsheet menu for manual control */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('ByteFront')
+    .addItem('▶ Run full cycle now', 'tick')
+    .addItem('Research topics now', 'runResearch')
+    .addItem('Write next article now', 'runWriter')
+    .addItem('Fact-check next draft', 'runFactCheck')
+    .addItem('Publish next verified', 'runPublish')
+    .addSeparator()
+    .addItem('⏸ Pause automation', 'pauseAutomation')
+    .addItem('▶ Resume automation', 'resumeAutomation')
+    .addItem('🛑 EMERGENCY STOP', 'emergencyStop')
+    .addSeparator()
+    .addItem('Sync with Blogger', 'syncPublished')
+    .addItem('Run monitor', 'runMonitor')
+    .addItem('Search Console sync', 'runSearchConsole')
+    .addItem('AdSense readiness', 'runAdsenseReadiness')
+    .addItem('Daily report', 'dailyReport')
+    .addItem('Backup now', 'runBackup')
+    .addSeparator()
+    .addItem('⚙ Setup / reinstall triggers', 'setup')
+    .addToUi();
+}
+function setCfg_(k, v) { var sh = sheet_('Config'), d = sh.getDataRange().getValues(); for (var i = 1; i < d.length; i++) if (d[i][0] === k) { sh.getRange(i + 1, 2).setValue(v); return; } sh.appendRow([k, v, '']); }
+function pauseAutomation() { setCfg_('paused', 'true'); log_('Manager', 'INFO', 'Paused by user'); dash_('Automation status', 'PAUSED'); }
+function resumeAutomation() { setCfg_('paused', 'false'); setCfg_('emergency_stop', 'false'); log_('Manager', 'INFO', 'Resumed by user'); dash_('Automation status', 'RUNNING'); }
+function emergencyStop() { setCfg_('emergency_stop', 'true'); setCfg_('paused', 'true'); log_('Manager', 'WARN', 'EMERGENCY STOP by user'); dash_('Automation status', 'EMERGENCY STOP'); }
