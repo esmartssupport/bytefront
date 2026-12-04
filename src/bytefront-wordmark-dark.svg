@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 72" width="420" height="72" role="img" aria-label="ByteFront">
+  <g transform="translate(4 4)">
+    <rect x="0" y="0" width="64" height="64" rx="16" fill="#2F5BFF"/>
+    <path d="M20 15 L38 32 L20 49 Z" fill="#FFFFFF"/>
+    <path d="M32 15 L50 32 L32 49 Z" fill="#FFFFFF" opacity="0.35"/>
+    <circle cx="14" cy="32" r="4" fill="#00D4AA"/>
+  </g>
+  <text x="84" y="52" font-family="Inter, 'Inter Display', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-weight="800" font-size="46" letter-spacing="-1.5" fill="#FFFFFF">Byte<tspan fill="#8FA8FF">Front</tspan></text>
+</svg>
