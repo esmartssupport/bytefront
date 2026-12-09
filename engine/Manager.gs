@@ -49,7 +49,6 @@ function setup() {
   log_('Manager', 'INFO', 'Setup complete — connected to blog: ' + blog.name + ' (' + blog.url + ')');
   dash_('Blog', blog.url); dash_('Gemini key set', geminiKey_() ? 'YES' : 'NO — add GEMINI_API_KEY in Project Settings > Script Properties');
   syncPublished(); runMonitor(); runAdsenseReadiness();
-  SpreadsheetApp.getActive().toast('ByteFront Engine is set up. Hourly automation is active (draft-first).', 'ByteFront', 8);
 }
 
 /** Spreadsheet menu for manual control */

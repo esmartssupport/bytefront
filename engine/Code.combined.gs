@@ -1,7 +1,6 @@
-/** ByteFront Engine v1.0 — generated 2026-12-04. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v1.1 — generated 2026-12-09. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
-
 
 // ===== Config.gs =====
 /**
@@ -46,7 +45,7 @@ var SOURCES = [
 var SEEDS = ['how to use chatgpt', 'how to use claude ai', 'how to use gemini', 'best free ai tools', 'ai tools for', 'chatgpt vs', 'claude vs', 'ai automation for', 'how to automate', 'ai for students', 'ai for small business', 'notebooklm', 'ai agent', 'prompt engineering', 'ai image generator free', 'ai writing tool', 'ai note taking', 'ai email assistant', 'ai spreadsheet', 'ai cybersecurity'];
 
 function cfg_(key, fallback) {
-  var sh = ss_().getSheetByName('Config');
+  var sh = SpreadsheetApp.getActive().getSheetByName('Config');
   if (!sh) return fallback;
   var data = sh.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) if (String(data[i][0]).trim() === key) {
@@ -74,12 +73,13 @@ var CONFIG_DEFAULTS = [
   ['gsc_site', 'https://bytefront.blogspot.com/', 'Search Console property URL (after verification).']
 ];
 
+
 // ===== Sheets.gs =====
 /** ByteFront Engine — Sheet storage, logging and persistent task records */
 var SHEETS = {
   Config: ['key', 'value', 'description'],
   Queue: ['id', 'status', 'created', 'category', 'topic', 'focus_keyword', 'angle', 'source_urls', 'source_name', 'tier', 'score', 'notes', 'draft_json_file', 'blogger_post_id', 'post_url', 'updated'],
-  Published: ['post_id', 'url', 'title', 'labels', 'published', 'last_updated', 'focus_keyword', 'word_count', 'status', 'last_checked', 'issues'],
+  Published: ['post_id', 'url', 'title', 'labels', 'published', 'last_updated', 'focus_keyword', 'word_count', 'status', 'last_checked', 'issues', 'photo_id'],
   Keywords: ['keyword', 'seed', 'first_seen', 'used_in_post', 'notes'],
   Seen: ['fingerprint', 'title', 'first_seen'],
   Log: ['time', 'agent', 'level', 'message', 'details'],
@@ -89,7 +89,7 @@ var SHEETS = {
 };
 
 function sheet_(name) {
-  var ss = ss_();
+  var ss = SpreadsheetApp.getActive();
   var sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
@@ -104,8 +104,8 @@ function ensureSheets() {
   Object.keys(SHEETS).forEach(function (n) { sheet_(n); });
   var cfg = sheet_('Config');
   if (cfg.getLastRow() < 2) cfg.getRange(1, 1, CONFIG_DEFAULTS.length, 3).setValues(CONFIG_DEFAULTS);
-  var def = ss_().getSheetByName('Sheet1');
-  if (def && ss_().getSheets().length > 1) ss_().deleteSheet(def);
+  var def = SpreadsheetApp.getActive().getSheetByName('Sheet1');
+  if (def && SpreadsheetApp.getActive().getSheets().length > 1) SpreadsheetApp.getActive().deleteSheet(def);
 }
 
 function log_(agent, level, message, details) {
@@ -176,6 +176,7 @@ function saveFile_(name, content) {
   return f.createFile(name, content, MimeType.PLAIN_TEXT).getId();
 }
 function readFile_(id) { return DriveApp.getFileById(id).getBlob().getDataAsString(); }
+
 
 // ===== Research.gs =====
 /** Agent 2 — International Trend Research + Agent 3 — Keyword Research & Content Strategy */
@@ -290,6 +291,7 @@ function addEvergreenCandidates_(n) {
   }
 }
 
+
 // ===== Writer.gs =====
 /** Agent 4 — Content Writing, Agent 5 — Fact-Checking, Agents 7/8/9 — SEO/AEO/GEO build (Gemini free tier) */
 
@@ -332,15 +334,16 @@ var ARTICLE_SCHEMA = {
     takeaways: { type: 'ARRAY', items: { type: 'STRING' } },
     faq: { type: 'ARRAY', items: { type: 'OBJECT', properties: { q: { type: 'STRING' }, a: { type: 'STRING' } }, required: ['q', 'a'] } },
     sources: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, url: { type: 'STRING' } }, required: ['title', 'url'] } },
-    image_alt: { type: 'STRING' }
-  }, required: ['title', 'description', 'focus_keyword', 'labels', 'direct_answer', 'body_html', 'takeaways', 'faq', 'sources', 'image_alt']
+    image_alt: { type: 'STRING' },
+    image_query: { type: 'STRING' }
+  }, required: ['title', 'description', 'focus_keyword', 'labels', 'direct_answer', 'body_html', 'takeaways', 'faq', 'sources', 'image_alt', 'image_query']
 };
 
 function writerPrompt_(q, research, internal) {
   return [
     'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
     'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
-    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: as long as the reader needs (700-1500 words). (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible.',
+    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: as long as the reader needs (700-1500 words). (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
     'INTERNAL LINKS (title | url):\n' + internal,
     'RESEARCH MATERIAL:\n' + research
   ].join('\n\n');
@@ -430,10 +433,9 @@ function runFactCheck() {
 /** Agents 7/8/9 — assemble final HTML with answer box, takeaways, FAQ (FAQPage schema is generated by the theme), sources. */
 function buildHtml_(art) {
   var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-  var img = '';
-  var base = cfg_('image_base', BF.IMAGE_BASE);
-  if (base) img = '<img alt="' + esc(art.image_alt || art.title) + '" src="' + base + encodeURIComponent(art.category.toLowerCase().replace(/[^a-z0-9]+/g, '-')) + '.jpg" width="1200" height="675" />';
-  var h = img;
+  var fi = featuredImage_(art);   // real, credited stock photo (Pexels/Openverse) — template only as fallback
+  art.photo_id = fi.photo_id;
+  var h = fi.html;
   h += '<div class="bf-answer"><strong>In short:</strong> ' + art.direct_answer + '</div>';
   h += art.body_html;
   if (art.takeaways && art.takeaways.length) h += '<div class="bf-takeaways"><h2>Key takeaways</h2><ul>' + art.takeaways.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>';
@@ -441,6 +443,113 @@ function buildHtml_(art) {
   if (art.sources && art.sources.length) h += '<div class="bf-sources"><h2>Sources</h2><ol>' + art.sources.map(function (s) { return '<li><a href="' + esc(s.url) + '" rel="noopener" target="_blank">' + esc(s.title) + '</a></li>'; }).join('') + '</ol></div>';
   return h;
 }
+
+
+// ===== Images.gs =====
+/**
+ * Agent 6 — Graphic Design Agent (real-photo edition).
+ * Policy: every article gets a REAL, license-safe stock photo as its featured image,
+ * credited to the photographer. Sources, in order:
+ *   1. Pexels API (free key in Script Properties: PEXELS_API_KEY) — Pexels License, hotlinking allowed.
+ *   2. Openverse API (no key; CC0 / CC-BY commercial-safe only) — credited with license.
+ *   3. Branded category template on jsDelivr (cfg image_base) — last resort only.
+ * The theme applies the light "ByteFront treatment" (rounded hero, soft gradient, category chip) in CSS,
+ * so photos stay authentic and are never misrepresented as original photography.
+ */
+function pexelsKey_() { return PropertiesService.getScriptProperties().getProperty('PEXELS_API_KEY') || ''; }
+
+/** Returns {src, alt, credit_name, credit_url, source} or null. */
+function findPhoto_(query, altText) {
+  query = String(query || '').replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!query) return null;
+  var p = pexelsPhoto_(query) || openversePhoto_(query);
+  if (p) p.alt = altText || p.alt || query;
+  return p;
+}
+
+function pexelsPhoto_(query) {
+  var key = pexelsKey_(); if (!key) return null;
+  try {
+    var r = UrlFetchApp.fetch('https://api.pexels.com/v1/search?per_page=8&orientation=landscape&size=large&query=' + encodeURIComponent(query),
+      { headers: { Authorization: key }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Pexels HTTP ' + r.getResponseCode()); return null; }
+    var photos = (JSON.parse(r.getContentText()).photos || []).filter(function (ph) { return ph.width >= 1600 && ph.width > ph.height; });
+    if (!photos.length) return null;
+    var used = usedPhotoIds_();
+    var ph = photos.filter(function (x) { return used.indexOf('pexels:' + x.id) < 0; })[0] || photos[0];
+    return { id: 'pexels:' + ph.id, src: ph.src.original.split('?')[0] + '?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop',
+      alt: ph.alt || query, credit_name: ph.photographer, credit_url: ph.url, source: 'Pexels', license: 'Pexels License' };
+  } catch (e) { log_('Images', 'WARN', 'Pexels failed', { error: String(e) }); return null; }
+}
+
+function openversePhoto_(query) {
+  try {
+    var r = UrlFetchApp.fetch('https://api.openverse.org/v1/images/?page_size=10&license=cc0,by&aspect_ratio=wide&size=large&q=' + encodeURIComponent(query),
+      { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/1.0 (bytefront.blogspot.com)' } });
+    if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Openverse HTTP ' + r.getResponseCode()); return null; }
+    var res = (JSON.parse(r.getContentText()).results || []).filter(function (x) { return (x.width || 0) >= 1200 && /jpe?g|png|webp/i.test(x.filetype || x.url); });
+    if (!res.length) return null;
+    var x = res[0];
+    return { id: 'openverse:' + x.id, src: x.url, alt: x.title || query, credit_name: x.creator || x.source, credit_url: x.foreign_landing_url,
+      source: x.source || 'Openverse', license: (x.license || '').toUpperCase() + ' ' + (x.license_version || '') };
+  } catch (e) { log_('Images', 'WARN', 'Openverse failed', { error: String(e) }); return null; }
+}
+
+/** Photo ids already used on published posts (avoid repeats across the site). */
+function usedPhotoIds_() {
+  try { return rows_('Published').map(function (r) { return r.photo_id || ''; }).filter(String); } catch (e) { return []; }
+}
+
+/** HTML for a featured figure with credit. */
+function photoFigure_(p) {
+  var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var credit = p.credit_name ? ('Photo: <a href="' + esc(p.credit_url) + '" rel="noopener nofollow" target="_blank">' + esc(p.credit_name) + '</a> / ' + esc(p.source) + (p.license && !/pexels/i.test(p.license) ? ' (' + esc(p.license) + ')' : '')) : '';
+  return '<figure class="bf-featured"><img alt="' + esc(p.alt) + '" src="' + esc(p.src) + '" width="1600" height="900" />' + (credit ? '<figcaption>' + credit + '</figcaption>' : '') + '</figure>';
+}
+
+/** Template fallback (branded category graphic). */
+function templateFigure_(art) {
+  var base = cfg_('image_base', BF.IMAGE_BASE); if (!base) return '';
+  var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  return '<figure class="bf-featured"><img alt="' + esc(art.image_alt || art.title) + '" src="' + base + encodeURIComponent(art.category.toLowerCase().replace(/[^a-z0-9]+/g, '-')) + '.jpg" width="1200" height="675" /></figure>';
+}
+
+/** Main entry used by buildHtml_: returns {html, photo_id}. */
+function featuredImage_(art) {
+  var p = findPhoto_(art.image_query || art.focus_keyword || art.title, art.image_alt || art.title);
+  if (p) { log_('Images', 'INFO', 'Photo selected', { id: p.id, by: p.credit_name, q: art.image_query }); return { html: photoFigure_(p), photo_id: p.id }; }
+  log_('Images', 'WARN', 'No real photo found, using template', { q: art.image_query });
+  return { html: templateFigure_(art), photo_id: '' };
+}
+
+/** One-off: swap the six launch articles' template graphics for hand-picked, credited Pexels photos. */
+var LAUNCH_PHOTOS = {
+  'chatgpt-vs-claude-vs-gemini': { id: 'pexels:32021560', src: 'https://images.pexels.com/photos/32021560/pexels-photo-32021560.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Smartphone showing an AI chat assistant interface', credit_name: 'Tim Witzdam', credit_url: 'https://www.pexels.com/photo/smartphone-displaying-ai-chat-interface-32021560/', source: 'Pexels' },
+  'how to use claude projects': { id: 'pexels:7888655', src: 'https://images.pexels.com/photos/7888655/pexels-photo-7888655.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Person taking notes while working on a laptop at a desk', credit_name: 'RDNE Stock project', credit_url: 'https://www.pexels.com/photo/worker-taking-notes-while-using-a-laptop-7888655/', source: 'Pexels' },
+  'what is an ai agent': { id: 'pexels:8566526', src: 'https://images.pexels.com/photos/8566526/pexels-photo-8566526.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Low-angle shot of a humanoid robot with a digital face', credit_name: 'Kindel Media', credit_url: 'https://www.pexels.com/photo/low-angle-shot-of-robot-8566526/', source: 'Pexels' },
+  'free ai tools': { id: 'pexels:4977462', src: 'https://images.pexels.com/photos/4977462/pexels-photo-4977462.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Person working on a laptop with a cup of coffee', credit_name: 'kaboompics', credit_url: 'https://www.pexels.com/photo/close-up-of-person-sitting-at-table-working-on-laptop-4977462/', source: 'Pexels' },
+  'phishing': { id: 'pexels:30885916', src: 'https://images.pexels.com/photos/30885916/pexels-photo-30885916.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Wooden letter tiles spelling the word phishing', credit_name: 'Markus Winkler', credit_url: 'https://www.pexels.com/photo/phishing-awareness-in-digital-security-30885916/', source: 'Pexels' },
+  'google playground': { id: 'pexels:3951449', src: 'https://images.pexels.com/photos/3951449/pexels-photo-3951449.jpeg?auto=compress&cs=tinysrgb&w=1600&h=900&fit=crop', alt: 'Person holding a game controller in front of a laptop', credit_name: 'Castorly Stock', credit_url: 'https://www.pexels.com/photo/person-holding-black-game-controller-3951449/', source: 'Pexels' }
+};
+function replaceLaunchImages() {
+  var list = bloggerApi_('get', '/posts', null, 'maxResults=50&fetchBodies=true&status=live') || {};
+  var n = 0;
+  (list.items || []).forEach(function (post) {
+    var key = Object.keys(LAUNCH_PHOTOS).filter(function (k) { return post.title.toLowerCase().indexOf(k) >= 0; })[0];
+    if (!key) return;
+    var p = LAUNCH_PHOTOS[key];
+    var content = post.content;
+    // remove the leading template <img> (jsDelivr featured) or an earlier bf-featured figure
+    content = content.replace(/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/, '').replace(/^\s*<img[^>]*brand\/featured[^>]*>/, '');
+    var html = photoFigure_(p) + content;
+    bloggerApi_('patch', '/posts/' + post.id, { content: html });
+    try { var rows = rows_('Published'); rows.forEach(function (r) { if (String(r.post_id) === String(post.id)) setCell_('Published', r._row, 'photo_id', p.id); }); } catch (e) {}
+    log_('Images', 'INFO', 'Replaced featured image: ' + post.title, { photo: p.id }); n++;
+    Utilities.sleep(1500);
+  });
+  return n + ' posts updated';
+}
+
 
 // ===== Publish.gs =====
 /** Agent 10 — Blogger Publishing (official Blogger API v3, authorised with the owner's own account) */
@@ -487,7 +596,7 @@ function runPublish() {
     var words = art.body_html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length;
     setCell_('Queue', q._row, 'status', asDraft ? 'draft_in_blogger' : 'published');
     setCell_('Queue', q._row, 'blogger_post_id', post.id); setCell_('Queue', q._row, 'post_url', post.url || ''); setCell_('Queue', q._row, 'updated', new Date());
-    appendObj_('Published', { post_id: post.id, url: post.url || '', title: art.title, labels: labels.join(', '), published: post.published || '', last_updated: post.updated || '', focus_keyword: art.focus_keyword, word_count: words, status: asDraft ? 'draft' : 'live' });
+    appendObj_('Published', { post_id: post.id, url: post.url || '', title: art.title, labels: labels.join(', '), published: post.published || '', last_updated: post.updated || '', focus_keyword: art.focus_keyword, word_count: words, status: asDraft ? 'draft' : 'live', photo_id: art.photo_id || '' });
     log_('Publisher', 'INFO', 'posted ' + q.id + (asDraft ? ' as DRAFT' : ' LIVE'), { title: art.title, url: post.url });
   } catch (e) {
     setCell_('Queue', q._row, 'status', 'verified'); setCell_('Queue', q._row, 'notes', 'publish error: ' + e);
@@ -532,6 +641,7 @@ function runBackup() {
   log_('Manager', 'INFO', 'Backup saved to Drive: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
   dash_('Last backup', today_());
 }
+
 
 // ===== Monitor.gs =====
 /** Agent 11/12/13 support — Monitoring, Search Console, content refresh checks, AdSense readiness, reports */
@@ -635,6 +745,7 @@ function buildReport_(type) {
   return rep;
 }
 
+
 // ===== Manager.gs =====
 /** Agent 1 — Master Website Manager: orchestration, schedules, controls, reports */
 
@@ -687,7 +798,6 @@ function setup() {
   log_('Manager', 'INFO', 'Setup complete — connected to blog: ' + blog.name + ' (' + blog.url + ')');
   dash_('Blog', blog.url); dash_('Gemini key set', geminiKey_() ? 'YES' : 'NO — add GEMINI_API_KEY in Project Settings > Script Properties');
   syncPublished(); runMonitor(); runAdsenseReadiness();
-  ss_().toast('ByteFront Engine is set up. Hourly automation is active (draft-first).', 'ByteFront', 8);
 }
 
 /** Spreadsheet menu for manual control */
@@ -717,6 +827,8 @@ function setCfg_(k, v) { var sh = sheet_('Config'), d = sh.getDataRange().getVal
 function pauseAutomation() { setCfg_('paused', 'true'); log_('Manager', 'INFO', 'Paused by user'); dash_('Automation status', 'PAUSED'); }
 function resumeAutomation() { setCfg_('paused', 'false'); setCfg_('emergency_stop', 'false'); log_('Manager', 'INFO', 'Resumed by user'); dash_('Automation status', 'RUNNING'); }
 function emergencyStop() { setCfg_('emergency_stop', 'true'); setCfg_('paused', 'true'); log_('Manager', 'WARN', 'EMERGENCY STOP by user'); dash_('Automation status', 'EMERGENCY STOP'); }
+
+
 
 // ===== Launch.gs =====
 /** One-off: publish the six source-verified launch articles from the repo via the Blogger API (with hosted featured images). */

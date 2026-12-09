@@ -2,7 +2,7 @@
 var SHEETS = {
   Config: ['key', 'value', 'description'],
   Queue: ['id', 'status', 'created', 'category', 'topic', 'focus_keyword', 'angle', 'source_urls', 'source_name', 'tier', 'score', 'notes', 'draft_json_file', 'blogger_post_id', 'post_url', 'updated'],
-  Published: ['post_id', 'url', 'title', 'labels', 'published', 'last_updated', 'focus_keyword', 'word_count', 'status', 'last_checked', 'issues'],
+  Published: ['post_id', 'url', 'title', 'labels', 'published', 'last_updated', 'focus_keyword', 'word_count', 'status', 'last_checked', 'issues', 'photo_id'],
   Keywords: ['keyword', 'seed', 'first_seen', 'used_in_post', 'notes'],
   Seen: ['fingerprint', 'title', 'first_seen'],
   Log: ['time', 'agent', 'level', 'message', 'details'],
