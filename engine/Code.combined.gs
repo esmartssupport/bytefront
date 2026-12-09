@@ -356,7 +356,7 @@ function writerPrompt_(q, research, internal) {
   return [
     'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
     'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
-    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: as long as the reader needs (700-1500 words). (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
+    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: body_html MUST contain at least 900 words (target 1000-1400). Reach that length with real substance from the material - background, how it works, who it affects, practical steps, limitations - never with filler or repetition. (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
     'INTERNAL LINKS (title | url):\n' + internal,
     'RESEARCH MATERIAL:\n' + research
   ].join('\n\n');
@@ -380,15 +380,25 @@ function gatherResearch_(q) {
 }
 
 /** Draft the next candidate in the queue. Saves JSON to Drive and moves status to "drafted". */
-function runWriter() {
+function runWriterForce() { runWriter(true); }   // manual test run: ignores the daily cap
+function runWriter(force) {
   if (stopped_()) return;
-  if (countToday_('Writer', 'drafted') >= cfg_('max_articles_per_day', 2)) return log_('Writer', 'INFO', 'Daily article cap reached');
+  if (force !== true && countToday_('Writer', 'drafted') >= cfg_('max_articles_per_day', 2)) return log_('Writer', 'INFO', 'Daily article cap reached');
   var cand = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; })[0];
   if (!cand) return log_('Writer', 'INFO', 'No candidates in queue');
   setCell_('Queue', cand._row, 'status', 'writing');
   try {
     var research = gatherResearch_(cand);
     var art = gemini_(writerPrompt_(cand, research, internalLinks_(cand.category)), ARTICLE_SCHEMA);
+    // Length guard: small free models tend to write short - expand once from the same research before QA sees it.
+    var wc = function (h) { return String(h || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length; };
+    var minW = cfg_('min_words', 700) + 150;
+    for (var pass = 0; pass < 2 && wc(art.body_html) < minW; pass++) {
+      var ex = gemini_(['You are the Content Writing Agent for ByteFront. The ARTICLE BODY below is too short (' + wc(art.body_html) + ' words). Rewrite it as a complete article of 1000-1300 words.',
+        'Keep every existing fact, heading and link. Add depth ONLY from the RESEARCH MATERIAL: background and context, how it works step by step, who it is for, practical how-to guidance, limitations and what is still unknown. Do not invent facts, testing, quotes, prices or dates. No filler, no repetition. Clean HTML only (p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, blockquote).',
+        'TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + research].join('\n\n'), { type: 'OBJECT', properties: { body_html: { type: 'STRING' } }, required: ['body_html'] });
+      if (ex && ex.body_html && wc(ex.body_html) > wc(art.body_html)) art.body_html = ex.body_html; else break;
+    }
     art.queue_id = cand.id; art.category = cand.category; art.research_excerpt = research.slice(0, 12000);
     var fid = saveFile_(cand.id + '-draft.json', JSON.stringify(art));
     setCell_('Queue', cand._row, 'draft_json_file', fid);
@@ -421,7 +431,7 @@ function runFactCheck() {
     });
     if (art.sources.length < 1) issues.push('no live sources');
     var check = gemini_(['You are the Fact-Checking and Editorial Quality Agent. Compare the ARTICLE against the RESEARCH MATERIAL.',
-      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim).',
+      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim). Sentences that merely point the reader to another ByteFront article (internal links to bytefront.blogspot.com) are navigation, not factual claims: never list them as unsupported.',
       'ARTICLE TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + (art.research_excerpt || '')].join('\n\n'), CHECK_SCHEMA);
     if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
     if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
