@@ -10,7 +10,7 @@ var BF = {
   SITE_NAME: 'ByteFront',
   PUBLISHER: 'eSmarts Solution',
   AUTHOR: 'ByteFront Editorial',
-  GEMINI_MODEL: 'gemini-2.5-flash',          // override in Config sheet if needed
+  GEMINI_MODEL: 'gemini-3.5-flash-lite',          // override in Config sheet if needed
   GEMINI_ENDPOINT: 'https://generativelanguage.googleapis.com/v1beta/models/',
   IMAGE_BASE: '',                             // e.g. https://cdn.jsdelivr.net/gh/esmartssolution07/bytefront@main/brand/featured/
   CATEGORIES: ['AI News','AI Tools','Free AI Tools','Tutorials','Comparisons','Reviews','Productivity','Emerging Tech','Cybersecurity','AI Automation','ChatGPT','Claude AI','Google Gemini','Apps & Software','Future Tech','Artificial Intelligence','Guides'],
@@ -40,7 +40,7 @@ var SOURCES = [
 var SEEDS = ['how to use chatgpt', 'how to use claude ai', 'how to use gemini', 'best free ai tools', 'ai tools for', 'chatgpt vs', 'claude vs', 'ai automation for', 'how to automate', 'ai for students', 'ai for small business', 'notebooklm', 'ai agent', 'prompt engineering', 'ai image generator free', 'ai writing tool', 'ai note taking', 'ai email assistant', 'ai spreadsheet', 'ai cybersecurity'];
 
 function cfg_(key, fallback) {
-  var sh = SpreadsheetApp.getActive().getSheetByName('Config');
+  var sh = ss_().getSheetByName('Config');
   if (!sh) return fallback;
   var data = sh.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) if (String(data[i][0]).trim() === key) {
@@ -60,7 +60,7 @@ var CONFIG_DEFAULTS = [
   ['auto_publish', 'false', 'false = draft-first (all articles saved as Blogger drafts for your approval). true = publish verified low-risk articles automatically.'],
   ['max_articles_per_day', '2', 'Daily cap on new drafts/publications (1-3 recommended).'],
   ['max_gemini_calls_per_day', '60', 'Safety cap under the free-tier quota.'],
-  ['gemini_model', 'gemini-2.5-flash', 'Model used for drafting and fact-checking.'],
+  ['gemini_model', 'gemini-3.5-flash-lite', 'Model used for drafting and fact-checking.'],
   ['research_items_per_run', '8', 'How many topic candidates to add to the queue per research run.'],
   ['min_words', '700', 'Minimum article length accepted by QA.'],
   ['image_base', '', 'Base URL for category featured images (jsDelivr/GitHub). Leave blank to publish without image.'],

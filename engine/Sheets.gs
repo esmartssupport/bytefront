@@ -12,7 +12,7 @@ var SHEETS = {
 };
 
 function sheet_(name) {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
@@ -27,8 +27,8 @@ function ensureSheets() {
   Object.keys(SHEETS).forEach(function (n) { sheet_(n); });
   var cfg = sheet_('Config');
   if (cfg.getLastRow() < 2) cfg.getRange(1, 1, CONFIG_DEFAULTS.length, 3).setValues(CONFIG_DEFAULTS);
-  var def = SpreadsheetApp.getActive().getSheetByName('Sheet1');
-  if (def && SpreadsheetApp.getActive().getSheets().length > 1) SpreadsheetApp.getActive().deleteSheet(def);
+  var def = ss_().getSheetByName('Sheet1');
+  if (def && ss_().getSheets().length > 1) ss_().deleteSheet(def);
 }
 
 function log_(agent, level, message, details) {
@@ -86,16 +86,29 @@ function countToday_(agent, needle) {
   }).length;
 }
 
-/** Drive folder for drafts/backups (created in the owner's Drive, private) */
-function folder_() {
-  var name = 'ByteFront Engine Data';
-  var it = DriveApp.getFoldersByName(name);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+/** Draft/backup storage inside the Control Center spreadsheet (sheet "Files", chunked rows) — no Drive scope needed. */
+function filesSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName('Files');
+  if (!sh) { sh = ss.insertSheet('Files'); sh.appendRow(['name', 'part', 'chunk', 'saved']); sh.setFrozenRows(1); }
+  return sh;
 }
 function saveFile_(name, content) {
-  var f = folder_();
-  var ex = f.getFilesByName(name);
-  while (ex.hasNext()) ex.next().setTrashed(true);
-  return f.createFile(name, content, MimeType.PLAIN_TEXT).getId();
+  var sh = filesSheet_(), last = sh.getLastRow();
+  if (last > 1) {
+    var names = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = names.length - 1; i >= 0; i--) if (names[i][0] === name) sh.deleteRow(i + 2);
+  }
+  var rows = [], size = 40000, now = new Date();
+  for (var p = 0, k = 0; p < content.length; p += size, k++) rows.push([name, k, content.substr(p, size), now]);
+  if (!rows.length) rows.push([name, 0, '', now]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+  return name;
 }
-function readFile_(id) { return DriveApp.getFileById(id).getBlob().getDataAsString(); }
+function readFile_(name) {
+  var sh = filesSheet_(), last = sh.getLastRow();
+  if (last < 2) throw new Error('Stored file not found: ' + name);
+  var parts = sh.getRange(2, 1, last - 1, 3).getValues().filter(function (r) { return r[0] === name; });
+  if (!parts.length) throw new Error('Stored file not found: ' + name);
+  parts.sort(function (a, b) { return a[1] - b[1]; });
+  return parts.map(function (r) { return r[2]; }).join('');
+}

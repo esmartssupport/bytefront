@@ -5,7 +5,7 @@ function geminiKey_() { return PropertiesService.getScriptProperties().getProper
 function gemini_(prompt, jsonSchema) {
   if (!geminiKey_()) throw new Error('GEMINI_API_KEY not set in Script Properties');
   if (countToday_('Gemini', 'call') >= cfg_('max_gemini_calls_per_day', 60)) throw new Error('Daily Gemini call cap reached');
-  var model = cfg_('gemini_model', BF.GEMINI_MODEL);
+  var model = cfg_('gemini_model', BF.GEMINI_MODEL); if (/gemini-2\.5/.test(model)) model = BF.GEMINI_MODEL; // 2.5 retired for new keys
   var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 8192 } };
   if (jsonSchema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = jsonSchema; }
   var res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + model + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
@@ -118,8 +118,7 @@ function runFactCheck() {
     if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
     if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
     var sensitive = !!check.sensitive || BF.SENSITIVE.test(art.title);
-    saveFile_(d.id + '-draft.json', JSON.stringify(art));
-    setCell_('Queue', d._row, 'draft_json_file', folder_().getFilesByName(d.id + '-draft.json').next().getId());
+    setCell_('Queue', d._row, 'draft_json_file', saveFile_(d.id + '-draft.json', JSON.stringify(art)));
     if (issues.length) {
       setCell_('Queue', d._row, 'status', 'rejected'); setCell_('Queue', d._row, 'notes', issues.join(' | '));
       log_('FactCheck', 'WARN', 'Rejected ' + d.id, { issues: issues });

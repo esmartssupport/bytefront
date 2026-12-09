@@ -84,6 +84,6 @@ function runBackup() {
   var pages = bloggerApi_('get', '/pages', null, 'fetchBodies=true').items || [];
   var name = 'backup-' + today_() + '.json';
   var id = saveFile_(name, JSON.stringify({ exported: new Date(), posts: posts, pages: pages }));
-  log_('Manager', 'INFO', 'Backup saved to Drive: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
+  log_('Manager', 'INFO', 'Backup saved to Files sheet: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
   dash_('Last backup', today_());
 }

@@ -15,7 +15,7 @@ var BF = {
   SITE_NAME: 'ByteFront',
   PUBLISHER: 'eSmarts Solution',
   AUTHOR: 'ByteFront Editorial',
-  GEMINI_MODEL: 'gemini-2.5-flash',          // override in Config sheet if needed
+  GEMINI_MODEL: 'gemini-3.5-flash-lite',          // override in Config sheet if needed
   GEMINI_ENDPOINT: 'https://generativelanguage.googleapis.com/v1beta/models/',
   IMAGE_BASE: '',                             // e.g. https://cdn.jsdelivr.net/gh/esmartssolution07/bytefront@main/brand/featured/
   CATEGORIES: ['AI News','AI Tools','Free AI Tools','Tutorials','Comparisons','Reviews','Productivity','Emerging Tech','Cybersecurity','AI Automation','ChatGPT','Claude AI','Google Gemini','Apps & Software','Future Tech','Artificial Intelligence','Guides'],
@@ -45,7 +45,7 @@ var SOURCES = [
 var SEEDS = ['how to use chatgpt', 'how to use claude ai', 'how to use gemini', 'best free ai tools', 'ai tools for', 'chatgpt vs', 'claude vs', 'ai automation for', 'how to automate', 'ai for students', 'ai for small business', 'notebooklm', 'ai agent', 'prompt engineering', 'ai image generator free', 'ai writing tool', 'ai note taking', 'ai email assistant', 'ai spreadsheet', 'ai cybersecurity'];
 
 function cfg_(key, fallback) {
-  var sh = SpreadsheetApp.getActive().getSheetByName('Config');
+  var sh = ss_().getSheetByName('Config');
   if (!sh) return fallback;
   var data = sh.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) if (String(data[i][0]).trim() === key) {
@@ -65,7 +65,7 @@ var CONFIG_DEFAULTS = [
   ['auto_publish', 'false', 'false = draft-first (all articles saved as Blogger drafts for your approval). true = publish verified low-risk articles automatically.'],
   ['max_articles_per_day', '2', 'Daily cap on new drafts/publications (1-3 recommended).'],
   ['max_gemini_calls_per_day', '60', 'Safety cap under the free-tier quota.'],
-  ['gemini_model', 'gemini-2.5-flash', 'Model used for drafting and fact-checking.'],
+  ['gemini_model', 'gemini-3.5-flash-lite', 'Model used for drafting and fact-checking.'],
   ['research_items_per_run', '8', 'How many topic candidates to add to the queue per research run.'],
   ['min_words', '700', 'Minimum article length accepted by QA.'],
   ['image_base', '', 'Base URL for category featured images (jsDelivr/GitHub). Leave blank to publish without image.'],
@@ -89,7 +89,7 @@ var SHEETS = {
 };
 
 function sheet_(name) {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
@@ -104,8 +104,8 @@ function ensureSheets() {
   Object.keys(SHEETS).forEach(function (n) { sheet_(n); });
   var cfg = sheet_('Config');
   if (cfg.getLastRow() < 2) cfg.getRange(1, 1, CONFIG_DEFAULTS.length, 3).setValues(CONFIG_DEFAULTS);
-  var def = SpreadsheetApp.getActive().getSheetByName('Sheet1');
-  if (def && SpreadsheetApp.getActive().getSheets().length > 1) SpreadsheetApp.getActive().deleteSheet(def);
+  var def = ss_().getSheetByName('Sheet1');
+  if (def && ss_().getSheets().length > 1) ss_().deleteSheet(def);
 }
 
 function log_(agent, level, message, details) {
@@ -163,19 +163,32 @@ function countToday_(agent, needle) {
   }).length;
 }
 
-/** Drive folder for drafts/backups (created in the owner's Drive, private) */
-function folder_() {
-  var name = 'ByteFront Engine Data';
-  var it = DriveApp.getFoldersByName(name);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+/** Draft/backup storage inside the Control Center spreadsheet (sheet "Files", chunked rows) — no Drive scope needed. */
+function filesSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName('Files');
+  if (!sh) { sh = ss.insertSheet('Files'); sh.appendRow(['name', 'part', 'chunk', 'saved']); sh.setFrozenRows(1); }
+  return sh;
 }
 function saveFile_(name, content) {
-  var f = folder_();
-  var ex = f.getFilesByName(name);
-  while (ex.hasNext()) ex.next().setTrashed(true);
-  return f.createFile(name, content, MimeType.PLAIN_TEXT).getId();
+  var sh = filesSheet_(), last = sh.getLastRow();
+  if (last > 1) {
+    var names = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = names.length - 1; i >= 0; i--) if (names[i][0] === name) sh.deleteRow(i + 2);
+  }
+  var rows = [], size = 40000, now = new Date();
+  for (var p = 0, k = 0; p < content.length; p += size, k++) rows.push([name, k, content.substr(p, size), now]);
+  if (!rows.length) rows.push([name, 0, '', now]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 4).setValues(rows);
+  return name;
 }
-function readFile_(id) { return DriveApp.getFileById(id).getBlob().getDataAsString(); }
+function readFile_(name) {
+  var sh = filesSheet_(), last = sh.getLastRow();
+  if (last < 2) throw new Error('Stored file not found: ' + name);
+  var parts = sh.getRange(2, 1, last - 1, 3).getValues().filter(function (r) { return r[0] === name; });
+  if (!parts.length) throw new Error('Stored file not found: ' + name);
+  parts.sort(function (a, b) { return a[1] - b[1]; });
+  return parts.map(function (r) { return r[2]; }).join('');
+}
 
 
 // ===== Research.gs =====
@@ -300,7 +313,7 @@ function geminiKey_() { return PropertiesService.getScriptProperties().getProper
 function gemini_(prompt, jsonSchema) {
   if (!geminiKey_()) throw new Error('GEMINI_API_KEY not set in Script Properties');
   if (countToday_('Gemini', 'call') >= cfg_('max_gemini_calls_per_day', 60)) throw new Error('Daily Gemini call cap reached');
-  var model = cfg_('gemini_model', BF.GEMINI_MODEL);
+  var model = cfg_('gemini_model', BF.GEMINI_MODEL); if (/gemini-2\.5/.test(model)) model = BF.GEMINI_MODEL; // 2.5 retired for new keys
   var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 8192 } };
   if (jsonSchema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = jsonSchema; }
   var res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + model + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
@@ -413,8 +426,7 @@ function runFactCheck() {
     if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
     if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
     var sensitive = !!check.sensitive || BF.SENSITIVE.test(art.title);
-    saveFile_(d.id + '-draft.json', JSON.stringify(art));
-    setCell_('Queue', d._row, 'draft_json_file', folder_().getFilesByName(d.id + '-draft.json').next().getId());
+    setCell_('Queue', d._row, 'draft_json_file', saveFile_(d.id + '-draft.json', JSON.stringify(art)));
     if (issues.length) {
       setCell_('Queue', d._row, 'status', 'rejected'); setCell_('Queue', d._row, 'notes', issues.join(' | '));
       log_('FactCheck', 'WARN', 'Rejected ' + d.id, { issues: issues });
@@ -638,7 +650,7 @@ function runBackup() {
   var pages = bloggerApi_('get', '/pages', null, 'fetchBodies=true').items || [];
   var name = 'backup-' + today_() + '.json';
   var id = saveFile_(name, JSON.stringify({ exported: new Date(), posts: posts, pages: pages }));
-  log_('Manager', 'INFO', 'Backup saved to Drive: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
+  log_('Manager', 'INFO', 'Backup saved to Files sheet: ' + name, { posts: posts.length, pages: pages.length, fileId: id });
   dash_('Last backup', today_());
 }
 
