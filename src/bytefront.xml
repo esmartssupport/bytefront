@@ -162,11 +162,11 @@ button{font:inherit;cursor:pointer}
 /* ---------- Header ---------- */
 .hdr{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--line)}
 .hdr .wrap{display:flex;align-items:center;gap:20px;height:64px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:-.03em;color:var(--text)}
+.brand{display:flex;align-items:center;gap:10px;white-space:nowrap;font-weight:800;font-size:22px;letter-spacing:-.03em;color:var(--text)}
 .brand svg{width:34px;height:34px;flex:none}
 .brand b{color:var(--front);font-weight:800}
-.nav{display:flex;gap:4px;margin-left:8px}
-.nav a{padding:8px 12px;border-radius:8px;font-weight:600;font-size:14px;color:var(--text-2)}
+.nav{display:flex;gap:2px;margin-left:4px;flex:none}
+.nav a{padding:8px 12px;border-radius:8px;font-weight:600;font-size:14px;color:var(--text-2);white-space:nowrap}
 .nav a:hover,.nav a[aria-current="page"]{background:var(--mist);color:var(--text)}
 .hdr__tools{margin-left:auto;display:flex;align-items:center;gap:6px}
 .icon-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--text-2)}
@@ -177,11 +177,11 @@ button{font:inherit;cursor:pointer}
 .search-form.is-open{display:flex}
 @media (min-width:1024px){.search-form{display:flex}}
 .menu-btn{display:inline-flex}
-@media (min-width:1024px){.menu-btn{display:none}}
+@media (min-width:1200px){.menu-btn{display:none}}
 .drawer{display:none;border-top:1px solid var(--line);background:var(--surface)}
 .drawer.is-open{display:block}
 .drawer a{display:block;padding:12px var(--gutter);font-weight:600;border-bottom:1px solid var(--line)}
-@media (max-width:1023px){.nav{display:none}}
+@media (max-width:1199px){.nav{display:none}}
 
 /* ---------- Chip bar ---------- */
 .chipbar{border-top:1px solid var(--line);background:var(--surface)}
@@ -216,7 +216,7 @@ button{font:inherit;cursor:pointer}
 .card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg)}
 .card__media{aspect-ratio:16/9;background:linear-gradient(135deg,#1E293B,#0B1220);overflow:hidden;position:relative}
 .card__media img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
-.card:hover .card__media img{transform:scale(1.04)}
+.card:hover .card__media img{transform:scale(1.04)}.card--row .card__media img,.list-posts img,.PopularPosts img{object-position:right center}
 .card__body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
 .pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--front);background:color-mix(in srgb,var(--front) 12%,transparent);padding:4px 8px;border-radius:6px;width:max-content}
 .card__title{margin:0;font-size:17px;line-height:1.35;font-weight:700;letter-spacing:-.01em}
@@ -270,7 +270,7 @@ button{font:inherit;cursor:pointer}
 .art__meta .avatar{width:28px;height:28px;border-radius:50%;background:var(--front);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
 .art__meta b{color:var(--text-2);font-weight:600}
 .art__hero{border-radius:var(--radius);overflow:hidden;margin:0 0 24px;background:var(--mist)}
-.art__hero img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.art__hero img{width:100%;aspect-ratio:16/9;object-fit:cover;filter:saturate(1.05) contrast(1.03)}.art__hero{position:relative}.art__hero::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(11,18,32,0) 70%,rgba(11,18,32,.18));border-radius:inherit}.art__credit{position:absolute;right:10px;bottom:8px;font-size:11px;color:#fff;background:rgba(11,18,32,.55);padding:3px 8px;border-radius:999px;backdrop-filter:blur(4px);z-index:1}.art__credit a{color:#fff;text-decoration:underline}.post-body figure.bf-featured{margin:0 0 20px}.post-body figure.bf-featured figcaption{font-size:12px;color:var(--text-3);margin-top:6px}.card__media{position:relative}.card__media::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(11,18,32,0) 60%,rgba(11,18,32,.22))}
 .post-body{font-family:var(--font-serif);font-size:19px;line-height:1.75;color:var(--text)}
 .post-body p{margin:0 0 1.25em}
 .post-body h2,.post-body h3,.post-body h4{font-family:var(--font-ui);letter-spacing:-.02em;line-height:1.25;margin:1.8em 0 .6em;scroll-margin-top:90px}
@@ -300,7 +300,7 @@ button{font:inherit;cursor:pointer}
 .toc ol{margin:10px 0 0;padding-left:1.2em}
 .toc li{margin:4px 0}
 .toc a:hover{color:var(--front)}
-.toc .lvl3{padding-left:14px;font-size:13px}
+.toc .lvl3{padding-left:14px;font-size:13px;list-style:none}
 .ad-slot{margin:28px 0;min-height:0;text-align:center}
 .share{display:flex;flex-wrap:wrap;gap:8px;margin:28px 0;font-family:var(--font-ui)}
 .share a,.share button{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:13px;color:var(--text-2)}
@@ -331,6 +331,9 @@ button{font:inherit;cursor:pointer}
 .newsletter form{display:flex;gap:8px;flex-wrap:wrap}
 .newsletter input{flex:1;min-width:220px;padding:12px 14px;border-radius:10px;border:0;font-size:15px}
 .newsletter button{padding:12px 18px;border-radius:10px;border:0;background:#0B1220;color:#fff;font-weight:700}
+.follow{display:flex;flex-wrap:wrap;gap:10px}
+.follow a{padding:10px 16px;border-radius:10px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-weight:600;font-size:14px}
+.follow a:hover{background:#fff;color:var(--front)}
 
 /* ---------- Footer ---------- */
 .ftr{margin-top:56px;background:var(--surface-2);border-top:1px solid var(--line);padding:48px 0 24px;font-size:14px}
@@ -546,30 +549,37 @@ button{font:inherit;cursor:pointer}
   </div>
 
   <section class='newsletter' id='newsletter'>
-    <h2>Get the ByteFront briefing</h2>
-    <p>New AI tools, practical tutorials and the technology news that matters &#8212; delivered by email. Free, no spam, unsubscribe anytime.</p>
-    <form action='https://feedburner.google.com/fb/a/mailverify' method='post' onsubmit='window.open(&quot;https://feedburner.google.com/fb/a/mailverify?uri=bytefront&quot;, &quot;popupwindow&quot;, &quot;scrollbars=yes,width=550,height=520&quot;);return true' target='popupwindow'>
-      <label class='sr-only' for='nl-email'>Email address</label>
-      <input id='nl-email' name='email' placeholder='you@example.com' required='required' type='email'/>
-      <input name='uri' type='hidden' value='bytefront'/>
-      <input name='loc' type='hidden' value='en_US'/>
-      <button type='submit'>Subscribe</button>
-    </form>
+    <h2>Follow ByteFront</h2>
+    <p>New AI tools, practical tutorials and the technology news that matters. Get every article in your reader, or follow us where you already are.</p>
+    <div class='follow'>
+      <a href='/feeds/posts/default' rel='noopener' target='_blank'>RSS feed</a>
+      <a href='https://feedly.com/i/subscription/feed/https://bytefront.blogspot.com/feeds/posts/default' rel='noopener' target='_blank'>Follow in Feedly</a>
+      <a href='https://x.com/bytefronthq' rel='me noopener' target='_blank'>X</a>
+      <a href='https://www.linkedin.com/company/bytefront' rel='me noopener' target='_blank'>LinkedIn</a>
+      <a href='https://www.pinterest.com/bytefronthq' rel='me noopener' target='_blank'>Pinterest</a>
+    </div>
   </section>
 
-<!-- ===== LABEL / SEARCH / ARCHIVE INDEX PAGES ===== -->
-<b:elseif cond='data:blog.pageType == &quot;index&quot; or data:blog.pageType == &quot;archive&quot;'/>
-  <b:if cond='data:blog.searchLabel'>
-    <h1 class='page-title'><data:blog.searchLabel/></h1>
-    <p class='page-sub'>Latest articles in <data:blog.searchLabel/> from ByteFront.</p>
-  <b:elseif cond='data:blog.searchQuery'/>
-    <h1 class='page-title'>Search results for &#8220;<data:blog.searchQuery/>&#8221;</h1>
-  <b:else/>
-    <h1 class='page-title'>Latest articles</h1>
+<!-- ===== LABEL / SEARCH / ARCHIVE / ITEM / STATIC PAGES (shared Blog widget) ===== -->
+<b:elseif cond='data:blog.pageType == &quot;error_page&quot;'/>
+  <div class='err404'>
+    <h1>404</h1>
+    <p>That page doesn&#39;t exist or has moved. Try the search box, or head back to the <a expr:href='data:blog.homepageUrl' style='color:var(--front);font-weight:700'>homepage</a>.</p>
+  </div>
+<b:else/>
+  <b:if cond='data:blog.pageType == &quot;index&quot; or data:blog.pageType == &quot;archive&quot;'>
+    <b:if cond='data:blog.searchLabel'>
+      <h1 class='page-title'><data:blog.searchLabel/></h1>
+      <p class='page-sub'>Latest articles in <data:blog.searchLabel/> from ByteFront.</p>
+    <b:elseif cond='data:blog.searchQuery'/>
+      <h1 class='page-title'>Search results for &#8220;<data:blog.searchQuery/>&#8221;</h1>
+    <b:else/>
+      <h1 class='page-title'>Latest articles</h1>
+    </b:if>
   </b:if>
   <div class='cols'>
     <div>
-      <b:section class='main' id='main-list' showaddelement='no'>
+      <b:section class='main' id='main-content' showaddelement='no'>
         <b:widget id='Blog1' locked='true' title='Blog Posts' type='Blog' version='1'>
           <b:widget-settings>
             <b:widget-setting name='showDateHeader'>false</b:widget-setting>
@@ -816,61 +826,6 @@ button{font:inherit;cursor:pointer}
       </b:section>
     </aside>
   </div>
-
-<!-- ===== ERROR PAGE ===== -->
-<b:elseif cond='data:blog.pageType == &quot;error_page&quot;'/>
-  <div class='err404'>
-    <h1>404</h1>
-    <p>That page doesn&#39;t exist or has moved. Try the search box, or head back to the <a expr:href='data:blog.homepageUrl' style='color:var(--front);font-weight:700'>homepage</a>.</p>
-  </div>
-
-<!-- ===== ITEM / STATIC PAGE ===== -->
-<b:else/>
-  <div class='cols'>
-    <div>
-      <b:section class='main' id='main-post' showaddelement='no'>
-        <!-- Blog1 is rendered here on item/static pages via the shared widget above (Blogger renders one Blog widget per page) -->
-      </b:section>
-    </div>
-    <aside class='side'>
-      <b:section class='sidebar-post' id='sidebar-post' showaddelement='yes'>
-        <b:widget id='PopularPosts3' locked='false' title='Popular Articles' type='PopularPosts' version='1'>
-          <b:widget-settings>
-            <b:widget-setting name='numItemsToShow'>5</b:widget-setting>
-            <b:widget-setting name='showThumbnails'>true</b:widget-setting>
-            <b:widget-setting name='showSnippets'>false</b:widget-setting>
-            <b:widget-setting name='timeRange'>LAST_MONTH</b:widget-setting>
-          </b:widget-settings>
-          <b:includable id='main'>
-            <b:if cond='data:title'><h2><data:title/></h2></b:if>
-            <div class='widget-content popular-posts'>
-              <ol class='list-posts'>
-                <b:loop index='i' values='data:posts' var='post'>
-                  <li>
-                    <b:if cond='data:post.thumbnail'><img alt='' expr:src='data:post.thumbnail' loading='lazy'/><b:else/><span class='n'><b:eval expr='data:i + 1'/></span></b:if>
-                    <a expr:href='data:post.href'><data:post.title/></a>
-                  </li>
-                </b:loop>
-              </ol>
-            </div>
-          </b:includable>
-        </b:widget>
-        <b:widget id='Label3' locked='false' title='Topics' type='Label' version='1'>
-          <b:widget-settings>
-            <b:widget-setting name='sorting'>ALPHA</b:widget-setting>
-            <b:widget-setting name='display'>LIST</b:widget-setting>
-            <b:widget-setting name='selectedLabelsList'/>
-            <b:widget-setting name='showType'>ALL</b:widget-setting>
-            <b:widget-setting name='showFreqNumbers'>false</b:widget-setting>
-          </b:widget-settings>
-          <b:includable id='main'>
-            <b:if cond='data:title'><h2><data:title/></h2></b:if>
-            <div class='widget-content'><ul><b:loop values='data:labels' var='label'><li><a expr:href='data:label.url'><data:label.name/></a></li></b:loop></ul></div>
-          </b:includable>
-        </b:widget>
-      </b:section>
-    </aside>
-  </div>
 </b:if>
 
 </main>
@@ -968,23 +923,26 @@ button{font:inherit;cursor:pointer}
     var link='';for(var i=0;i<e.link.length;i++){if(e.link[i].rel==='alternate'){link=e.link[i].href;break;}}
     var img=e['media$thumbnail']?bigImg(e['media$thumbnail'].url):'';
     if(!img&&e.content){var m=/<img[^>]+src=["']([^"']+)["']/i.exec(e.content.$t);if(m)img=m[1];}
-    var snip=(e.summary?e.summary.$t:(e.content?e.content.$t:'')).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,180);
+    var snip=plainText(e.summary?e.summary.$t:(e.content?e.content.$t:'')).replace(/^In short:\s*/i,'');if(snip.length>170){snip=snip.slice(0,170).replace(/\s+\S*$/,'')+'\u2026';}
     var labels=(e.category||[]).map(function(c){return c.term;});
-    var primary=labels.filter(function(l){return !PRICE[l]&&l!=="Editor's Picks";})[0]||'';
+    var primary=primaryLabel(labels);
     return {title:e.title.$t,url:link,img:img,snippet:snip,label:primary,labels:labels,date:new Date(e.published.$t)};
   }
-  function fmt(dt){try{return dt.toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'});}catch(e){return '';}}
+  function fmt(dt){try{return dt.toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});}catch(e){return '';}}
   function cardHTML(p,extra){
     return '<article class="card '+(extra||'')+'"><a class="card__media" href="'+esc(p.url)+'">'+(p.img?'<img src="'+esc(p.img)+'" alt="" loading="lazy">':'')+'</a><div class="card__body">'+(p.label?'<span class="pill">'+esc(p.label)+'</span>':'')+'<h3 class="card__title"><a href="'+esc(p.url)+'">'+esc(p.title)+'</a>'+badgeHTML(p)+'</h3><p class="card__snip">'+esc(p.snippet)+'</p><div class="card__meta"><span>'+fmt(p.date)+'</span></div></div></article>';
   }
   var PRICE={'Free':'free','Freemium':'freemium','Paid':'paid'};
+  var PRIORITY=['AI News','Technology News','Tutorials','Comparisons','Reviews','Free AI Tools','Cybersecurity','AI Automation','Productivity','Emerging Tech','Future Tech','Apps & Software','AI Tools','Guides','ChatGPT','Claude AI','Google Gemini','Artificial Intelligence'];
+  function plainText(h){try{var doc=new DOMParser().parseFromString('<body>'+h,'text/html');return (doc.body.textContent||'').replace(/\s+/g,' ').trim();}catch(e){return String(h).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}}
+  function primaryLabel(labels){for(var i=0;i<PRIORITY.length;i++){if(labels.indexOf(PRIORITY[i])>-1)return PRIORITY[i];}return labels.filter(function(l){return !PRICE[l]&&l!=="Editor's Picks";})[0]||'';}
   function badgeHTML(p){for(var i=0;i<p.labels.length;i++){var k=PRICE[p.labels[i]];if(k)return '<span class="badge badge--'+k+'">'+esc(p.labels[i])+'</span>';}return '';}
   function rel(dt){var s=(Date.now()-dt.getTime())/1000;if(s<3600)return Math.max(1,Math.round(s/60))+'m ago';if(s<86400)return Math.round(s/3600)+'h ago';if(s<86400*7)return Math.round(s/86400)+'d ago';return fmt(dt);}
   function railHTML(posts){return '<ol class="rail">'+posts.map(function(p){return '<li><time datetime="'+p.date.toISOString()+'">'+rel(p.date)+'</time><a href="'+esc(p.url)+'">'+esc(p.title)+'</a></li>';}).join('')+'</ol>';}
   function listHTML(posts){return '<ol class="list-posts">'+posts.map(function(p,i){return '<li>'+(p.img?'<img src="'+esc(p.img)+'" alt="" loading="lazy">':'<span class="n">'+(i+1)+'</span>')+'<a href="'+esc(p.url)+'">'+esc(p.title)+'</a></li>';}).join('')+'</ol>';}
   function fillFeed(el){
     var label=el.getAttribute('data-feed')||'', n=parseInt(el.getAttribute('data-count')||'4',10), layout=el.getAttribute('data-layout')||'grid', exclude=el.getAttribute('data-exclude')||'';
-    var url=HOME+'feeds/posts/summary'+(label?'/-/'+encodeURIComponent(label):'')+'?alt=json-in-script&max-results='+(n+(exclude?1:0));
+    var url=HOME+'feeds/posts/default'+(label?'/-/'+encodeURIComponent(label):'')+'?alt=json-in-script&max-results='+(n+(exclude?1:0));
     jsonp(url,function(data){
       var entries=(data&&data.feed&&data.feed.entry)||[];
       var posts=entries.map(entry2post).filter(function(p){return !exclude||p.url!==exclude;}).slice(0,n);
@@ -996,13 +954,18 @@ button{font:inherit;cursor:pointer}
     });
   }
   d.querySelectorAll('[data-feed]').forEach(fillFeed);
+  // label-page cards rendered server-side: normalise pill to priority category via the post's label list is unavailable; leave as-is
   // ---- Ticker (latest 8 titles)
   var tl=d.getElementById('tickerList');
-  if(tl){jsonp(HOME+'feeds/posts/summary?alt=json-in-script&max-results=8',function(data){var en=(data&&data.feed&&data.feed.entry)||[];if(!en.length){d.getElementById('ticker').style.display='none';return;}tl.innerHTML=en.map(entry2post).map(function(p){return '<a href="'+esc(p.url)+'">'+esc(p.title)+'</a>';}).join('');});}
+  if(tl){jsonp(HOME+'feeds/posts/default?alt=json-in-script&max-results=8',function(data){var en=(data&&data.feed&&data.feed.entry)||[];if(!en.length){d.getElementById('ticker').style.display='none';return;}tl.innerHTML=en.map(entry2post).map(function(p){return '<a href="'+esc(p.url)+'">'+esc(p.title)+'</a>';}).join('');});}
 
   // ---- Article enhancements
   var body=d.getElementById('postBody');
   if(body){
+    // primary category pill/breadcrumb by priority (Blogger lists labels alphabetically)
+    try{var labs=[].map.call(d.querySelectorAll('.art__labels .chips a'),function(a){return a.textContent.trim();});var pl=primaryLabel(labs);if(pl){var pillEl=d.querySelector('.art__head .pill');if(pillEl)pillEl.textContent=pl;var crumb=d.querySelector('.crumbs a[href*="/search/label/"]');if(crumb){crumb.textContent=pl;crumb.href='/search/label/'+encodeURIComponent(pl);}var rel=d.getElementById('relatedFeed');if(rel)rel.setAttribute('data-feed',pl);}}catch(e){}
+    // drop duplicate featured image inside the body (hero already shows it)
+    try{var hero=d.getElementById('heroImg');var first=body.querySelector('img');var norm=function(u){return String(u||'').replace(/^https?:/,'').split('#')[0];};if(hero&&first&&norm(first.src)===norm(hero.src)){var fig=first.closest('figure');var cap=fig?fig.querySelector('figcaption'):null;if(cap&&hero.parentNode){var c=d.createElement('figcaption');c.className='art__credit';c.innerHTML=cap.innerHTML;hero.parentNode.appendChild(c);}var fp=first.closest('p,div,a,figure');(fp&&fp.childNodes.length<=2&&fp!==body?fp:first).remove();}}catch(e){}
     // reading time
     var words=(body.innerText||body.textContent||'').trim().split(/\s+/).length;
     var rt=d.getElementById('readTime'); if(rt) rt.textContent=Math.max(1,Math.round(words/220))+' min read';
