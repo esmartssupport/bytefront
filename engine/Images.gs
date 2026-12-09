@@ -36,16 +36,49 @@ function pexelsPhoto_(query) {
 }
 
 function openversePhoto_(query) {
-  try {
-    var r = UrlFetchApp.fetch('https://api.openverse.org/v1/images/?page_size=10&license=cc0,by&aspect_ratio=wide&size=large&q=' + encodeURIComponent(query),
-      { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/1.0 (bytefront.blogspot.com)' } });
-    if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Openverse HTTP ' + r.getResponseCode()); return null; }
-    var res = (JSON.parse(r.getContentText()).results || []).filter(function (x) { return (x.width || 0) >= 1200 && /jpe?g|png|webp/i.test(x.filetype || x.url); });
-    if (!res.length) return null;
-    var x = res[0];
-    return { id: 'openverse:' + x.id, src: x.url, alt: x.title || query, credit_name: x.creator || x.source, credit_url: x.foreign_landing_url,
-      source: x.source || 'Openverse', license: (x.license || '').toUpperCase() + ' ' + (x.license_version || '') };
-  } catch (e) { log_('Images', 'WARN', 'Openverse failed', { error: String(e) }); return null; }
+  // Long queries often return nothing on Openverse: retry with the first 3, then 2 words.
+  var words = query.split(' '), tries = [query];
+  if (words.length > 3) tries.push(words.slice(0, 3).join(' '));
+  if (words.length > 2) tries.push(words.slice(0, 2).join(' '));
+  var used = usedPhotoIds_();
+  for (var t = 0; t < tries.length; t++) {
+    try {
+      var r = UrlFetchApp.fetch('https://api.openverse.org/v1/images/?page_size=20&license=cc0,by&category=photograph&aspect_ratio=wide&size=large&q=' + encodeURIComponent(tries[t]),
+        { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/1.0 (bytefront.blogspot.com)' } });
+      if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Openverse HTTP ' + r.getResponseCode()); continue; }
+      var res = (JSON.parse(r.getContentText()).results || []).filter(function (x) {
+        return (x.width || 0) >= 1200 && x.width > x.height && x.url && !/\.(svg|gif|tiff?)(\?|$)/i.test(x.url) && used.indexOf('openverse:' + x.id) < 0;
+      });
+      if (!res.length) continue;
+      // prefer stock-photo sources over very large Wikimedia originals
+      res.sort(function (a, b) { return (a.source === 'wikimedia') - (b.source === 'wikimedia'); });
+      var x = res[0], src = x.url;
+      var wm = /^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/([0-9a-f]\/[0-9a-f]{2})\/([^\/]+)$/.exec(src);
+      if (wm && x.width > 1600) src = wm[1] + '/thumb/' + wm[2] + '/' + wm[3] + '/1600px-' + wm[3];
+      return { id: 'openverse:' + x.id, src: src, alt: x.title || query, credit_name: x.creator || x.source, credit_url: x.foreign_landing_url,
+        source: x.source || 'Openverse', license: ((x.license || '').toUpperCase() + ' ' + (x.license_version || '')).trim() };
+    } catch (e) { log_('Images', 'WARN', 'Openverse failed', { error: String(e) }); }
+  }
+  return null;
+}
+
+/** Add a real featured photo to engine drafts that were saved without one (e.g. before a photo source was available). */
+function fixDraftImages() {
+  var n = 0;
+  rows_('Queue').filter(function (q) { return q.status === 'draft_in_blogger' && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN');
+      if (/^\s*<figure class="bf-featured"><img[^>]+(pexels|openverse|staticflickr|stocksnap|wikimedia|rawpixel)/i.test(post.content || '')) return;
+      var art = JSON.parse(readFile_(q.draft_json_file));
+      var p = findPhoto_(art.image_query || art.focus_keyword || art.title, art.image_alt || art.title);
+      if (!p) { log_('Images', 'WARN', 'Still no photo for draft ' + q.id, { q: art.image_query }); return; }
+      var content = String(post.content || '').replace(/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/, '');
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { content: photoFigure_(p) + content });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'photo_id', p.id); });
+      log_('Images', 'INFO', 'Photo added to draft ' + q.id, { id: p.id, by: p.credit_name, source: p.source }); n++;
+    } catch (e) { log_('Images', 'ERROR', 'fixDraftImages failed ' + q.id, { error: String(e) }); }
+  });
+  return n + ' drafts updated';
 }
 
 /** Photo ids already used on published posts (avoid repeats across the site). */
