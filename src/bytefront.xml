@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE html>
-<html b:version='2' class='v2' expr:dir='data:blog.languageDirection' xmlns='http://www.w3.org/1999/xhtml' xmlns:b='http://www.google.com/2005/gml/b' xmlns:data='http://www.google.com/2005/gml/data' xmlns:expr='http://www.google.com/2005/gml/expr'>
+<html b:version='2' class='v2' expr:dir='data:blog.languageDirection' lang='en' xmlns='http://www.w3.org/1999/xhtml' xmlns:b='http://www.google.com/2005/gml/b' xmlns:data='http://www.google.com/2005/gml/data' xmlns:expr='http://www.google.com/2005/gml/expr'>
 <head>
 <!--
   ByteFront — custom Blogger theme
@@ -122,7 +122,7 @@ Version:  1.0.0
   --wrap:1200px; --gutter:20px;
   --tick-bg:#0B1220;
 }
-[data-theme="dark"]{
+[data-theme="dark"]{--pill-text:#9DB4FF;
   --paper:#0B1220; --surface:#111A2E; --surface-2:#0F172A; --mist:#0F172A; --line:#1F2A44;
   --text:#F1F5F9; --text-2:#CBD5E1; --text-3:#94A3B8; --ink:#F1F5F9;
   --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.6);
@@ -190,7 +190,7 @@ button{font:inherit;cursor:pointer}
 .chipbar__row a{flex:none;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;background:var(--mist);border:1px solid var(--line);color:var(--text-2);white-space:nowrap;transition:border-color .15s,color .15s}
 .chipbar__row a:hover{border-color:var(--front);color:var(--front)}
 .badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px;margin-left:6px;vertical-align:middle}
-.badge--free{background:color-mix(in srgb,var(--signal) 18%,transparent);color:#0A8F75}
+.badge--free{background:color-mix(in srgb,var(--signal) 18%,transparent);color:#056B57}
 .badge--freemium{background:color-mix(in srgb,#FFB020 22%,transparent);color:#9A6200}
 .badge--paid{background:var(--mist);color:var(--text-2)}
 [data-theme="dark"] .badge--free{color:var(--signal)}
@@ -218,7 +218,7 @@ button{font:inherit;cursor:pointer}
 .card__media img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
 .card:hover .card__media img{transform:scale(1.04)}.card--row .card__media img,.list-posts img,.PopularPosts img{object-position:right center}
 .card__body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
-.pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--front);background:color-mix(in srgb,var(--front) 12%,transparent);padding:4px 8px;border-radius:6px;width:max-content}
+.pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pill-text,#1E44D6);background:color-mix(in srgb,var(--front) 12%,transparent);padding:4px 8px;border-radius:6px;width:max-content}
 .card__title{margin:0;font-size:17px;line-height:1.35;font-weight:700;letter-spacing:-.01em}
 .card__title a:hover{color:var(--front)}
 .card__snip{margin:0;color:var(--text-3);font-size:14px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -374,6 +374,7 @@ button{font:inherit;cursor:pointer}
 (function(){try{var t=localStorage.getItem('bf-theme');if(t){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();
 //]]>
 </script>
+<b:include data='blog' name='google-analytics'/>
 </head>
 
 <body expr:class='data:blog.pageType'>
@@ -918,6 +919,7 @@ button{font:inherit;cursor:pointer}
   var cbN=0;
   function jsonp(url,cb){var name='bf_cb_'+(cbN++);window[name]=function(data){cb(data);try{delete window[name];}catch(e){window[name]=undefined;}};var s=d.createElement('script');s.src=url+(url.indexOf('?')>-1?'&':'?')+'callback='+name;s.async=true;s.onerror=function(){cb(null);};d.head.appendChild(s);}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function thumb(u,w){if(!u)return '';if(/images\.pexels\.com/.test(u)){var h=Math.round(w*9/16);return u.replace(/([?&])w=\d+/,'$1w='+w).replace(/([?&])h=\d+/,'$1h='+h);}return u.replace(/\/s\d+(-c)?\//,'/s'+w+'/').replace(/=s\d+(-c)?(?=$|&)/,'=s'+w);}
   function bigImg(u){ if(!u) return ''; return u.replace(/\/s72(-c)?\//,'/s640/').replace(/=s72(-c)?/,'=s640'); }
   function entry2post(e){
     var link='';for(var i=0;i<e.link.length;i++){if(e.link[i].rel==='alternate'){link=e.link[i].href;break;}}
@@ -930,16 +932,16 @@ button{font:inherit;cursor:pointer}
   }
   function fmt(dt){try{return dt.toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});}catch(e){return '';}}
   function cardHTML(p,extra){
-    return '<article class="card '+(extra||'')+'"><a class="card__media" href="'+esc(p.url)+'">'+(p.img?'<img src="'+esc(p.img)+'" alt="" loading="lazy">':'')+'</a><div class="card__body">'+(p.label?'<span class="pill">'+esc(p.label)+'</span>':'')+'<h3 class="card__title"><a href="'+esc(p.url)+'">'+esc(p.title)+'</a>'+badgeHTML(p)+'</h3><p class="card__snip">'+esc(p.snippet)+'</p><div class="card__meta"><span>'+fmt(p.date)+'</span></div></div></article>';
+    return '<article class="card '+(extra||'')+'"><a class="card__media" href="'+esc(p.url)+'" aria-label="'+esc(p.title)+'" tabindex="-1">'+(p.img?'<img src="'+esc(thumb(p.img,/card--lead/.test(extra||'')?1200:800))+'" alt=""'+(/card--lead/.test(extra||'')?' fetchpriority="high"':' loading="lazy"')+'>':'')+'</a><div class="card__body">'+(p.label?'<span class="pill">'+esc(p.label)+'</span>':'')+'<h3 class="card__title"><a href="'+esc(p.url)+'">'+esc(p.title)+'</a>'+badgeHTML(p)+'</h3><p class="card__snip">'+esc(p.snippet)+'</p><div class="card__meta"><span>'+fmt(p.date)+'</span></div></div></article>';
   }
   var PRICE={'Free':'free','Freemium':'freemium','Paid':'paid'};
   var PRIORITY=['AI News','Technology News','Tutorials','Comparisons','Reviews','Free AI Tools','Cybersecurity','AI Automation','Productivity','Emerging Tech','Future Tech','Apps & Software','AI Tools','Guides','ChatGPT','Claude AI','Google Gemini','Artificial Intelligence'];
-  function plainText(h){try{var doc=new DOMParser().parseFromString('<body>'+h,'text/html');return (doc.body.textContent||'').replace(/\s+/g,' ').trim();}catch(e){return String(h).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}}
+  function plainText(h){try{var doc=new DOMParser().parseFromString('<body>'+h,'text/html');var fc=doc.querySelectorAll('figcaption');for(var i=0;i<fc.length;i++){fc[i].parentNode.removeChild(fc[i]);}return (doc.body.textContent||'').replace(/\s+/g,' ').trim();}catch(e){return String(h).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}}
   function primaryLabel(labels){for(var i=0;i<PRIORITY.length;i++){if(labels.indexOf(PRIORITY[i])>-1)return PRIORITY[i];}return labels.filter(function(l){return !PRICE[l]&&l!=="Editor's Picks";})[0]||'';}
   function badgeHTML(p){for(var i=0;i<p.labels.length;i++){var k=PRICE[p.labels[i]];if(k)return '<span class="badge badge--'+k+'">'+esc(p.labels[i])+'</span>';}return '';}
   function rel(dt){var s=(Date.now()-dt.getTime())/1000;if(s<3600)return Math.max(1,Math.round(s/60))+'m ago';if(s<86400)return Math.round(s/3600)+'h ago';if(s<86400*7)return Math.round(s/86400)+'d ago';return fmt(dt);}
   function railHTML(posts){return '<ol class="rail">'+posts.map(function(p){return '<li><time datetime="'+p.date.toISOString()+'">'+rel(p.date)+'</time><a href="'+esc(p.url)+'">'+esc(p.title)+'</a></li>';}).join('')+'</ol>';}
-  function listHTML(posts){return '<ol class="list-posts">'+posts.map(function(p,i){return '<li>'+(p.img?'<img src="'+esc(p.img)+'" alt="" loading="lazy">':'<span class="n">'+(i+1)+'</span>')+'<a href="'+esc(p.url)+'">'+esc(p.title)+'</a></li>';}).join('')+'</ol>';}
+  function listHTML(posts){return '<ol class="list-posts">'+posts.map(function(p,i){return '<li>'+(p.img?'<img src="'+esc(thumb(p.img,240))+'" alt="" loading="lazy">':'<span class="n">'+(i+1)+'</span>')+'<a href="'+esc(p.url)+'">'+esc(p.title)+'</a></li>';}).join('')+'</ol>';}
   function fillFeed(el){
     var label=el.getAttribute('data-feed')||'', n=parseInt(el.getAttribute('data-count')||'4',10), layout=el.getAttribute('data-layout')||'grid', exclude=el.getAttribute('data-exclude')||'';
     var url=HOME+'feeds/posts/default'+(label?'/-/'+encodeURIComponent(label):'')+'?alt=json-in-script&max-results='+(n+(exclude?1:0));
