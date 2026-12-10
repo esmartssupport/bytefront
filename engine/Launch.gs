@@ -18,3 +18,34 @@ function importLaunchArticles() {
   });
   return done + ' published';
 }
+
+/**
+ * Publish editor-written guides from the repo: src/articles/manifest.json lists slugs, each src/articles/<slug>.json has
+ * {title, labels, category, description, html, image_query, image_alt}. Already-published titles are skipped, so it is safe to re-run.
+ * New guides only need two uploads to GitHub (the JSON and the manifest) and one run of this function.
+ */
+function publishRepoArticles() {
+  var base = 'https://raw.githubusercontent.com/esmartssupport/bytefront/refs/heads/main/src/articles/';
+  var get = function (name) { return UrlFetchApp.fetch(base + name + '?nc=' + Date.now(), { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } }); };
+  var m = get('manifest.json');
+  if (m.getResponseCode() !== 200) { log_('Launch', 'ERROR', 'manifest.json not found', { status: m.getResponseCode() }); return 'no manifest'; }
+  var done = 0, skipped = 0;
+  JSON.parse(m.getContentText()).slugs.forEach(function (slug) {
+    try {
+      var r = get(slug + '.json');
+      if (r.getResponseCode() !== 200) { log_('Launch', 'ERROR', 'Missing article JSON: ' + slug); return; }
+      var a = JSON.parse(r.getContentText());
+      if (titleExists_(a.title)) { skipped++; return; }
+      var pb = POLICY_BLOCK.exec(a.title + ' ' + String(a.html).replace(/<[^>]+>/g, ' '));
+      if (pb) { log_('Launch', 'WARN', 'Guide blocked by policy list: ' + slug, { term: pb[0] }); return; }
+      var p = findPhoto_(a.image_query || a.title, a.image_alt || a.title);
+      var html = (p ? photoFigure_(p) : '') + a.html;
+      var post = bloggerApi_('post', '/posts', { kind: 'blogger#post', title: a.title, content: html, labels: a.labels }, 'isDraft=false');
+      appendObj_('Published', { post_id: post.id, url: post.url, title: a.title, labels: a.labels.join(', '), published: post.published, last_updated: post.updated, focus_keyword: '', word_count: a.html.replace(/<[^>]+>/g, ' ').split(/\s+/).length, status: 'live', photo_id: p ? p.id : '' });
+      appendObj_('Queue', { id: 'G' + Utilities.formatDate(new Date(), 'UTC', 'yyMMddHHmm') + '-' + (done + 1), status: 'published', created: new Date(), category: a.category || a.labels[0], topic: a.title, focus_keyword: '', angle: 'Editor-written evergreen guide', source_urls: '', source_name: 'editorial', tier: 0, score: 0, notes: 'guide from repo: ' + slug, blogger_post_id: post.id, post_url: post.url, updated: new Date() });
+      log_('Launch', 'INFO', 'Guide published: ' + a.title, { url: post.url, photo: p ? p.id : 'none' }); done++;
+      Utilities.sleep(2000);
+    } catch (e) { log_('Launch', 'ERROR', 'Guide failed: ' + slug, { error: String(e) }); }
+  });
+  return done + ' published, ' + skipped + ' already live';
+}
