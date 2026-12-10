@@ -1,0 +1,108 @@
+// ===== Originality.gs =====
+/**
+ * Editorial originality gate (Agent 5 support).
+ * ByteFront must never publish a spun copy of a source: articles are written in the magazine's own
+ * third-person voice and may not reuse runs of the source's wording. These checks are deterministic
+ * (no AI call) and run before anything reaches Blogger.
+ */
+function plain_(html) {
+  return String(html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Share (0..1) of the article's 6-word sequences that also appear in the research material. */
+function overlap_(html, research) {
+  var a = plain_(html).split(' '), src = ' ' + plain_(research) + ' ';
+  if (a.length < 40 || src.length < 200) return 0;
+  var hit = 0, total = 0;
+  for (var i = 0; i + 6 <= a.length; i += 2) { total++; if (src.indexOf(' ' + a.slice(i, i + 6).join(' ') + ' ') > -1) hit++; }
+  return total ? hit / total : 0;
+}
+
+/** Sentences written in a company's own voice ("we", "our") outside quotation marks. */
+function voiceIssues_(html) {
+  var text = String(html || '').replace(/<blockquote[\s\S]*?<\/blockquote>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ')
+    .replace(/["“][^"”]{0,400}["”]/g, ' ');
+  return (text.match(/[^.!?]*\b(we|we're|we’re|we've|our|ours)\b[^.!?]*[.!?]/gi) || []).map(function (s) { return s.trim().slice(0, 160); });
+}
+
+function originalityReport_(art) {
+  var all = (art.direct_answer || '') + ' ' + (art.body_html || '');
+  return { overlap: overlap_(all, art.research_excerpt || ''), voice: voiceIssues_(all) };
+}
+function originalityOk_(rep) { return rep.overlap <= 0.15 && rep.voice.length === 0; }
+
+/** One rewrite pass in ByteFront's own voice. Returns true if the article changed. */
+function rewriteOriginal_(art) {
+  var out = gemini_([
+    'You are a senior journalist at ByteFront, an independent technology magazine. The DRAFT below stays too close to its source material. Rewrite it completely in your own words.',
+    'RULES: (1) Third person only. Report what the company says ("OpenAI says...", "according to Google...", "the company reports..."). Never write "we" or "our" unless inside a short, clearly attributed direct quote. (2) Do not reuse the source wording: no more than five consecutive words may match the SOURCE MATERIAL. Change the sentence structure and the order of ideas, do not just swap synonyms. (3) Keep every fact, number, name and link exactly accurate; add nothing that is not in the source material. (4) Organise the piece for a reader, not as a press release: what happened, how it works, who it matters to, limits and open questions. (5) Keep question-style H2/H3 headings, short paragraphs and any internal links. Same length or longer (at least 900 words). Clean HTML only (p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, blockquote). (6) direct_answer: two original sentences answering the main question.',
+    'TITLE: ' + art.title, 'DRAFT direct_answer: ' + art.direct_answer, 'DRAFT body_html:\n' + art.body_html, 'SOURCE MATERIAL:\n' + (art.research_excerpt || '')
+  ].join('\n\n'), { type: 'OBJECT', properties: { direct_answer: { type: 'STRING' }, body_html: { type: 'STRING' } }, required: ['direct_answer', 'body_html'] });
+  var wc = function (h) { return String(h || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length; };
+  if (!out || !out.body_html || wc(out.body_html) < 0.8 * wc(art.body_html)) return false;
+  art.body_html = out.body_html; if (out.direct_answer) art.direct_answer = out.direct_answer;
+  return true;
+}
+
+/** Make an article pass the gate (up to 2 rewrites). Returns the final report. */
+function ensureOriginal_(art) {
+  var rep = originalityReport_(art);
+  for (var i = 0; i < 2 && !originalityOk_(rep); i++) { if (!rewriteOriginal_(art)) break; rep = originalityReport_(art); }
+  return rep;
+}
+
+/** Re-check every engine draft already in Blogger; rewrite the ones that fail, and report. Drafts that still fail are left as drafts and flagged. */
+function reviseDrafts() {
+  var summary = [];
+  rows_('Queue').filter(function (q) { return q.status === 'draft_in_blogger' && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var art = JSON.parse(readFile_(q.draft_json_file));
+      var before = originalityReport_(art), rep = before, changed = false;
+      if (!originalityOk_(before)) { rep = ensureOriginal_(art); changed = true; }
+      if (changed) {
+        saveFile_(q.id + '-draft.json', JSON.stringify(art));
+        var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN');
+        var fig = (/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/.exec(post.content || '') || [''])[0];
+        var html = buildHtml_(art, true);
+        bloggerApi_('patch', '/posts/' + q.blogger_post_id, { content: fig + html });
+      }
+      var ok = originalityOk_(rep);
+      setCell_('Queue', q._row, 'notes', 'originality: overlap ' + Math.round(rep.overlap * 100) + '%, company-voice sentences ' + rep.voice.length + (ok ? ' (OK)' : ' (NEEDS HUMAN EDIT)'));
+      log_('Editor', ok ? 'INFO' : 'WARN', 'Originality ' + (ok ? 'OK ' : 'FAILED ') + q.id, { before: Math.round(before.overlap * 100) + '% / ' + before.voice.length, after: Math.round(rep.overlap * 100) + '% / ' + rep.voice.length, rewritten: changed });
+      summary.push(q.id + ':' + (ok ? 'ok' : 'fail'));
+    } catch (e) { log_('Editor', 'ERROR', 'reviseDrafts failed ' + q.id, { error: String(e) }); summary.push(q.id + ':error'); }
+  });
+  return summary.join(', ');
+}
+
+/** Publish engine drafts that pass the originality gate (max n per run, oldest first). */
+function publishGoodDrafts(n) {
+  n = (typeof n === 'number') ? n : 2;
+  var done = 0;
+  rows_('Queue').filter(function (q) { return q.status === 'draft_in_blogger' && q.blogger_post_id && /\(OK\)/.test(String(q.notes)); }).forEach(function (q) {
+    if (done >= n) return;
+    try {
+      var p = bloggerApi_('post', '/posts/' + q.blogger_post_id + '/publish');
+      setCell_('Queue', q._row, 'status', 'published'); setCell_('Queue', q._row, 'post_url', p.url || ''); setCell_('Queue', q._row, 'updated', new Date());
+      log_('Publisher', 'INFO', 'posted ' + q.id + ' LIVE (reviewed draft)', { url: p.url }); done++;
+    } catch (e) { log_('Publisher', 'ERROR', 'publish draft failed ' + q.id, { error: String(e) }); }
+  });
+  return done + ' published';
+}
+
+/** Lists the Gemini models this API key can use (names only) in the Log sheet. */
+function listGeminiModels() {
+  var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + geminiKey_(), { muteHttpExceptions: true });
+  var names = (JSON.parse(r.getContentText()).models || []).filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') > -1; }).map(function (m) { return m.name.replace('models/', ''); });
+  log_('Manager', 'INFO', 'Gemini models available', { models: names.join(', ') });
+  return names.join(', ');
+}
+
+/** Config helper: set a key in the Config sheet. */
+function setConfig_(key, value) {
+  var sh = ss_().getSheetByName('Config'), data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) if (String(data[i][0]).trim() === key) { sh.getRange(i + 1, 2).setValue(value); return; }
+  sh.appendRow([key, value, '']);
+}
+function enableAutoPublish() { setConfig_('auto_publish', 'true'); log_('Manager', 'INFO', 'auto_publish enabled (owner request 2026-12-10): verified, original, non-sensitive articles go live automatically'); }
+function disableAutoPublish() { setConfig_('auto_publish', 'false'); log_('Manager', 'INFO', 'auto_publish disabled'); }
