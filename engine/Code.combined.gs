@@ -323,13 +323,21 @@ function geminiKey_() { return PropertiesService.getScriptProperties().getProper
 function gemini_(prompt, jsonSchema) {
   if (!geminiKey_()) throw new Error('GEMINI_API_KEY not set in Script Properties');
   if (countToday_('Gemini', 'call') >= cfg_('max_gemini_calls_per_day', 60)) throw new Error('Daily Gemini call cap reached');
-  var model = cfg_('gemini_model', BF.GEMINI_MODEL); if (/gemini-2\.5/.test(model)) model = BF.GEMINI_MODEL; // 2.5 retired for new keys
-  var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, maxOutputTokens: 8192 } };
+  var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, maxOutputTokens: 8192 } };
   if (jsonSchema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = jsonSchema; }
-  var res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + model + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
-  log_('Gemini', 'INFO', 'call ' + model, { status: res.getResponseCode() });
-  if (res.getResponseCode() === 429) throw new Error('Gemini quota exceeded (429) — pausing until next run');
-  if (res.getResponseCode() !== 200) throw new Error('Gemini error ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  // Model chain: best free model first, lighter fallbacks when it is busy, rate-limited or unavailable for this key.
+  var pref = cfg_('gemini_model', ''); if (/gemini-2\.5|flash-lite/.test(pref)) pref = '';
+  var chain = [pref, 'gemini-flash-latest', 'gemini-3.5-flash', BF.GEMINI_MODEL].filter(function (m, i, a) { return m && a.indexOf(m) === i; });
+  var res, lastErr = '';
+  for (var mi = 0; mi < chain.length; mi++) {
+    res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + chain[mi] + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+    log_('Gemini', 'INFO', 'call ' + chain[mi], { status: res.getResponseCode() });
+    if (res.getResponseCode() === 200) break;
+    lastErr = 'Gemini error ' + res.getResponseCode() + ' (' + chain[mi] + '): ' + res.getContentText().slice(0, 200);
+    if (res.getResponseCode() === 400) break;   // bad request: another model will not help
+  }
+  if (res.getResponseCode() === 429) throw new Error('Gemini quota exceeded (429) - pausing until next run');
+  if (res.getResponseCode() !== 200) throw new Error(lastErr);
   var out = JSON.parse(res.getContentText());
   var text = out.candidates && out.candidates[0] && out.candidates[0].content.parts.map(function (p) { return p.text; }).join('');
   if (!text) throw new Error('Empty Gemini response');
