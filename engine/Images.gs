@@ -16,6 +16,14 @@ function findPhoto_(query, altText) {
   query = String(query || '').replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!query) return null;
   var p = pexelsPhoto_(query) || openversePhoto_(query);
+  if (!p) {   // generic but still real and relevant fallback, so no article goes out without a photo
+    var t = (query + ' ' + (altText || '')).toLowerCase();
+    var fb = /secur|passkey|password|phish|privacy|scam|hack|fingerprint|lock/.test(t) ? ['padlock keyboard', 'laptop security'] :
+      /phone|mobile|app\b|android|iphone/.test(t) ? ['smartphone hand', 'smartphone desk'] :
+      /data|chart|analytic|research|study/.test(t) ? ['laptop charts', 'data center'] : ['laptop desk', 'computer keyboard'];
+    for (var i = 0; i < fb.length && !p; i++) p = pexelsPhoto_(fb[i]) || openversePhoto_(fb[i]);
+    if (p) altText = '';   // the photo no longer matches the specific alt text: use the photo's own title
+  }
   if (p) p.alt = altText || p.alt || query;
   return p;
 }
@@ -106,6 +114,23 @@ function featuredImage_(art) {
   if (p) { log_('Images', 'INFO', 'Photo selected', { id: p.id, by: p.credit_name, q: art.image_query }); return { html: photoFigure_(p), photo_id: p.id }; }
   log_('Images', 'WARN', 'No real photo found, using template', { q: art.image_query });
   return { html: templateFigure_(art), photo_id: '' };
+}
+
+/** Add a real photo to live engine/guide posts that were published without one. */
+function addMissingPhotos() {
+  var n = 0;
+  rows_('Queue').filter(function (q) { return q.status === 'published' && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id);
+      if (/<figure class="bf-featured">\s*<img/i.test(post.content || '') || /^\s*<img/i.test(post.content || '')) return;
+      var p = findPhoto_(String(q.topic).replace(/[^A-Za-z ]+/g, ' ').split(/\s+/).slice(0, 3).join(' '), '');
+      if (!p) { log_('Images', 'WARN', 'No photo for live post ' + q.id); return; }
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { content: photoFigure_(p) + post.content });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'photo_id', p.id); });
+      log_('Images', 'INFO', 'Photo added to live post ' + q.id, { id: p.id, by: p.credit_name, source: p.source }); n++;
+    } catch (e) { log_('Images', 'ERROR', 'addMissingPhotos failed ' + q.id, { error: String(e) }); }
+  });
+  return n + ' posts updated';
 }
 
 /** One-off: swap the six launch articles' template graphics for hand-picked, credited Pexels photos. */
