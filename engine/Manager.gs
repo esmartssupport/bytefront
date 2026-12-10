@@ -12,6 +12,10 @@ function tick() {
   if (!lock.tryLock(5000)) return;
   try {
     if (cfg_('emergency_stop', false)) return;
+    var tickStart = Date.now();
+    // recover items left mid-stage by a timed-out run
+    var back = { writing: 'candidate', checking: 'drafted', publishing: 'verified' };
+    rows_('Queue').forEach(function (r) { if (back[r.status] && (!r.updated || Date.now() - new Date(r.updated).getTime() > 20 * 60000)) setCell_('Queue', r._row, 'status', back[r.status]); });
     var hour = Number(Utilities.formatDate(new Date(), 'Asia/Karachi', 'H'));
     var stages = [];
     if (!cfg_('paused', false)) {
@@ -26,7 +30,8 @@ function tick() {
     if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
     stages.push(['Sync', syncPublished]);
     stages.forEach(function (s) {
-      for (var attempt = 1; attempt <= 2; attempt++) {
+      if (Date.now() - tickStart > 200000 && /Writer|FactCheck|Publisher|Research|Keywords|SEO|Maintenance/.test(s[0])) return;   // stay inside the 6-minute limit; the rest runs next hour
+      for (var attempt = 1; attempt <= (s[0] === 'Writer' ? 1 : 2); attempt++) {
         try { s[1](); break; } catch (e) { log_(s[0], 'ERROR', 'Stage failed (attempt ' + attempt + ')', { error: String(e) }); if (/quota|cap reached|429/i.test(String(e))) break; Utilities.sleep(2000); }
       }
     });

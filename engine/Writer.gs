@@ -2,14 +2,15 @@
 
 function geminiKey_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || ''; }
 
-function gemini_(prompt, jsonSchema) {
+function gemini_(prompt, jsonSchema, quality) {
   if (!geminiKey_()) throw new Error('GEMINI_API_KEY not set in Script Properties');
   if (countToday_('Gemini', 'call') >= cfg_('max_gemini_calls_per_day', 60)) throw new Error('Daily Gemini call cap reached');
-  var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, maxOutputTokens: 8192 } };
+  var body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, maxOutputTokens: 16384 } };
   if (jsonSchema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = jsonSchema; }
   // Model chain: best free model first, lighter fallbacks when it is busy, rate-limited or unavailable for this key.
   var pref = cfg_('gemini_model', ''); if (/gemini-2\.5|flash-lite/.test(pref)) pref = '';
-  var chain = [pref, 'gemini-flash-latest', 'gemini-3.5-flash', BF.GEMINI_MODEL].filter(function (m, i, a) { return m && a.indexOf(m) === i; });
+  // quality=true (writing/rewriting): strongest free model first - slower but far more original; otherwise the fast model.
+  var chain = (quality ? [pref, 'gemini-flash-latest', 'gemini-3.5-flash', BF.GEMINI_MODEL] : [BF.GEMINI_MODEL, 'gemini-3.5-flash']).filter(function (m, i, a) { return m && a.indexOf(m) === i; });
   var res, lastErr = '';
   for (var mi = 0; mi < chain.length; mi++) {
     res = UrlFetchApp.fetch(BF.GEMINI_ENDPOINT + chain[mi] + ':generateContent?key=' + geminiKey_(), { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
@@ -79,6 +80,22 @@ function gatherResearch_(q) {
   return parts.join('\n\n---\n\n') || 'No source text could be fetched. Write only general, widely-known, verifiable information and cite official product pages.';
 }
 
+/** True-ish (returns the matching title) when a topic shares 2+ distinctive words with something already drafted/published in the last 10 days. */
+function topicWords_(t) {
+  var stop = /^(with|from|that|this|your|their|what|when|into|more|about|using|google|gemini|openai|chatgpt|claude|anthropic|microsoft|comes?|brings?|bringing|introducing|launch(es|ed)?|new|news|adds?|gets?|update[sd]?|feature[sd]?|tools?|apps?|model[s]?|here|have|will|than|also|first|latest|best|free|guide|explained|works?|make|create|ways?)$/;
+  return String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 4 && !stop.test(w); });
+}
+function similarTopic_(topic) {
+  var a = topicWords_(topic), cutoff = Date.now() - 10 * 864e5, hit = '';
+  rows_('Queue').forEach(function (r) {
+    if (hit || !/^(writing|drafted|checking|verified|approved|publishing|draft_in_blogger|published|needs_approval)$/.test(r.status)) return;
+    if (r.updated && new Date(r.updated).getTime() < cutoff) return;
+    var b = topicWords_(r.topic), shared = a.filter(function (w) { return b.indexOf(w) > -1; });
+    if (shared.length >= 2) hit = String(r.topic).slice(0, 80);
+  });
+  return hit;
+}
+
 /** Draft the next candidate in the queue. Saves JSON to Drive and moves status to "drafted". */
 function runWriterForce() { runWriter(true); }   // manual test run: ignores the daily cap
 function runWriter(force) {
@@ -86,19 +103,24 @@ function runWriter(force) {
   if (force !== true && countToday_('Writer', 'drafted') >= 2 * cfg_('max_articles_per_day', 2)) return;   // up to 2 attempts per allowed article (QA rejects some)
   if (force !== true && rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'drafted'; }).length) return;   // finish what is in flight first
   if (force !== true && countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return;
-  var cand = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; })[0];
+  var cands = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; }), cand = null;
+  for (var ci = 0; ci < cands.length && !cand; ci++) {
+    var dup = similarTopic_(cands[ci].topic);
+    if (dup) { setCell_('Queue', cands[ci]._row, 'status', 'duplicate_topic'); setCell_('Queue', cands[ci]._row, 'notes', 'already covered: ' + dup); }
+    else cand = cands[ci];
+  }
   if (!cand) return log_('Writer', 'INFO', 'No candidates in queue');
-  setCell_('Queue', cand._row, 'status', 'writing');
+  setCell_('Queue', cand._row, 'status', 'writing'); setCell_('Queue', cand._row, 'updated', new Date());
   try {
     var research = gatherResearch_(cand);
-    var art = gemini_(writerPrompt_(cand, research, internalLinks_(cand.category)), ARTICLE_SCHEMA);
+    var art = gemini_(writerPrompt_(cand, research, internalLinks_(cand.category)), ARTICLE_SCHEMA, true);
     // Length guard: small free models tend to write short - expand once from the same research before QA sees it.
     var wc = function (h) { return String(h || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length; };
     var minW = cfg_('min_words', 700) + 150;
     for (var pass = 0; pass < 2 && wc(art.body_html) < minW; pass++) {
       var ex = gemini_(['You are the Content Writing Agent for ByteFront. The ARTICLE BODY below is too short (' + wc(art.body_html) + ' words). Rewrite it as a complete article of 1000-1300 words.',
         'Keep every existing fact, heading and link. Add depth ONLY from the RESEARCH MATERIAL: background and context, how it works step by step, who it is for, practical how-to guidance, limitations and what is still unknown. Do not invent facts, testing, quotes, prices or dates. No filler, no repetition. Clean HTML only (p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, blockquote).',
-        'TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + research].join('\n\n'), { type: 'OBJECT', properties: { body_html: { type: 'STRING' } }, required: ['body_html'] });
+        'TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + research].join('\n\n'), { type: 'OBJECT', properties: { body_html: { type: 'STRING' } }, required: ['body_html'] }, true);
       if (ex && ex.body_html && wc(ex.body_html) > wc(art.body_html)) art.body_html = ex.body_html; else break;
     }
     art.queue_id = cand.id; art.category = cand.category; art.research_excerpt = research.slice(0, 12000);

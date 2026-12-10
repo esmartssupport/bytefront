@@ -37,7 +37,7 @@ function rewriteOriginal_(art) {
     'You are a senior journalist at ByteFront, an independent technology magazine. The DRAFT below stays too close to its source material. Rewrite it completely in your own words.',
     'RULES: (1) Third person only. Report what the company says ("OpenAI says...", "according to Google...", "the company reports..."). Never write "we" or "our" unless inside a short, clearly attributed direct quote. (2) Do not reuse the source wording: no more than five consecutive words may match the SOURCE MATERIAL. Change the sentence structure and the order of ideas, do not just swap synonyms. (3) Keep every fact, number, name and link exactly accurate; add nothing that is not in the source material. (4) Organise the piece for a reader, not as a press release: what happened, how it works, who it matters to, limits and open questions. (5) Keep question-style H2/H3 headings, short paragraphs and any internal links. Same length or longer (at least 900 words). Clean HTML only (p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, blockquote). (6) direct_answer: two original sentences answering the main question.',
     'TITLE: ' + art.title, 'DRAFT direct_answer: ' + art.direct_answer, 'DRAFT body_html:\n' + art.body_html, 'SOURCE MATERIAL:\n' + (art.research_excerpt || '')
-  ].join('\n\n'), { type: 'OBJECT', properties: { direct_answer: { type: 'STRING' }, body_html: { type: 'STRING' } }, required: ['direct_answer', 'body_html'] });
+  ].join('\n\n'), { type: 'OBJECT', properties: { direct_answer: { type: 'STRING' }, body_html: { type: 'STRING' } }, required: ['direct_answer', 'body_html'] }, true);
   var wc = function (h) { return String(h || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(String).length; };
   if (!out || !out.body_html || wc(out.body_html) < 0.8 * wc(art.body_html)) return false;
   art.body_html = out.body_html; if (out.direct_answer) art.direct_answer = out.direct_answer;
@@ -106,3 +106,23 @@ function setConfig_(key, value) {
 }
 function enableAutoPublish() { setConfig_('auto_publish', 'true'); log_('Manager', 'INFO', 'auto_publish enabled (owner request 2026-12-10): verified, original, non-sensitive articles go live automatically'); }
 function disableAutoPublish() { setConfig_('auto_publish', 'false'); log_('Manager', 'INFO', 'auto_publish disabled'); }
+
+/** Move an engine draft to Blogger's trash and mark it discarded in the Queue. */
+function discardDraft_(queueId, reason) {
+  var q = rows_('Queue').filter(function (r) { return r.id === queueId; })[0];
+  if (!q || !q.blogger_post_id || q.status !== 'draft_in_blogger') return false;
+  bloggerApi_('delete', '/posts/' + q.blogger_post_id, null, 'useTrash=true');
+  setCell_('Queue', q._row, 'status', 'discarded'); setCell_('Queue', q._row, 'notes', reason || 'discarded'); setCell_('Queue', q._row, 'updated', new Date());
+  rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'status', 'discarded'); });
+  log_('Editor', 'INFO', 'Discarded draft ' + queueId, { reason: reason });
+  return true;
+}
+/** One-off editorial clean-up agreed with the owner on 2026-12-10. */
+function curateDrafts1210() {
+  discardDraft_('Q2612091141-8', 'off-niche corporate news (London offices)');
+  ['Q2612091413-3', 'Q2612091413-4'].forEach(function (id) {
+    var q = rows_('Queue').filter(function (r) { return r.id === id; })[0];
+    if (q && q.status === 'draft_in_blogger') setCell_('Queue', q._row, 'notes', 'HOLD - same launch as the published Nano Banana 3 article; merge or publish later by hand');
+  });
+  return publishGoodDrafts(3);
+}
