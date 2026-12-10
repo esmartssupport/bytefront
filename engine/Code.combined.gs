@@ -109,6 +109,7 @@ function ensureSheets() {
 }
 
 function log_(agent, level, message, details) {
+  bumpCount_(agent, String(message).split(' ')[0]);
   try {
     sheet_('Log').appendRow([new Date(), agent, level, String(message).slice(0, 500), details ? JSON.stringify(details).slice(0, 2000) : '']);
   } catch (e) { console.log(agent + ' ' + level + ' ' + message); }
@@ -156,11 +157,18 @@ function markSeen_(title) { appendObj_('Seen', { fingerprint: fingerprint_(title
 
 function today_() { return Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd'); }
 
+/** Daily counters live in Script Properties (key cnt:<agent>:<first word>:<yyyy-MM-dd>) so caps never depend on how the Log sheet stores dates. */
+function bumpCount_(agent, word) {
+  if (!/^(Writer:drafted|Publisher:posted|Gemini:call)$/.test(agent + ':' + word)) return;
+  try {
+    var p = PropertiesService.getScriptProperties(), k = 'cnt:' + agent + ':' + word + ':' + today_();
+    var cur = Number(p.getProperty(k) || 0);
+    if (!cur) p.getKeys().forEach(function (x) { if (/^cnt:/.test(x) && x.slice(-10) !== today_()) p.deleteProperty(x); });
+    p.setProperty(k, String(cur + 1));
+  } catch (e) {}
+}
 function countToday_(agent, needle) {
-  var t = today_();
-  return rows_('Log').filter(function (r) {
-    return r.agent === agent && Utilities.formatDate(new Date(r.time), 'Asia/Karachi', 'yyyy-MM-dd') === t && String(r.message).indexOf(needle) === 0;
-  }).length;
+  return Number(PropertiesService.getScriptProperties().getProperty('cnt:' + agent + ':' + needle + ':' + today_()) || 0);
 }
 
 /** Draft/backup storage inside the Control Center spreadsheet (sheet "Files", chunked rows) — no Drive scope needed. */
@@ -234,6 +242,8 @@ function scoreItem_(it) {
   if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
+  // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grant|donat\w*|philanthrop\w*|policymakers?)\b/i.test(it.title)) s -= 12;
   return s;
 }
 
@@ -356,7 +366,7 @@ function writerPrompt_(q, research, internal) {
   return [
     'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
     'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
-    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: body_html MUST contain at least 900 words (target 1000-1400). Reach that length with real substance from the material - background, how it works, who it affects, practical steps, limitations - never with filler or repetition. (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
+    'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: body_html MUST contain at least 900 words (target 1000-1400). Reach that length with real substance from the material - background, how it works, who it affects, practical steps, limitations - never with filler or repetition. (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. Write your OWN headline: never reuse or lightly edit the source headline. ByteFront is an independent magazine, so always write about companies in the third person - never "we", "our" or "introducing" in the voice of the company, in the title or the body. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
     'INTERNAL LINKS (title | url):\n' + internal,
     'RESEARCH MATERIAL:\n' + research
   ].join('\n\n');
@@ -383,7 +393,9 @@ function gatherResearch_(q) {
 function runWriterForce() { runWriter(true); }   // manual test run: ignores the daily cap
 function runWriter(force) {
   if (stopped_()) return;
-  if (force !== true && countToday_('Writer', 'drafted') >= cfg_('max_articles_per_day', 2)) return log_('Writer', 'INFO', 'Daily article cap reached');
+  if (force !== true && countToday_('Writer', 'drafted') >= 2 * cfg_('max_articles_per_day', 2)) return;   // up to 2 attempts per allowed article (QA rejects some)
+  if (force !== true && rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'drafted'; }).length) return;   // finish what is in flight first
+  if (force !== true && countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return;
   var cand = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; })[0];
   if (!cand) return log_('Writer', 'INFO', 'No candidates in queue');
   setCell_('Queue', cand._row, 'status', 'writing');
@@ -657,6 +669,27 @@ function runPublish() {
     setCell_('Queue', q._row, 'status', 'verified'); setCell_('Queue', q._row, 'notes', 'publish error: ' + e);
     log_('Publisher', 'ERROR', 'Publish failed ' + q.id, { error: String(e) });
   }
+}
+
+/** Give engine drafts an original ByteFront headline when the draft still carries the source's own headline. */
+function retitleDrafts() {
+  var n = 0;
+  rows_('Queue').filter(function (q) { return q.status === 'draft_in_blogger' && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN');
+      var same = fingerprint_(post.title) === fingerprint_(q.topic) || /^(we|we're|we’re|our|introducing|bringing|see what)\b/i.test(post.title);
+      if (!same) return;
+      var art = JSON.parse(readFile_(q.draft_json_file));
+      var out = gemini_(['Write one original headline for an independent technology magazine article. Rules: third person (never "we", "our", "introducing"); accurate, no clickbait; under 70 characters; must NOT reuse the wording of the SOURCE HEADLINE; include the main product or topic name.',
+        'SOURCE HEADLINE: ' + q.topic, 'ARTICLE SUMMARY: ' + art.direct_answer, 'FOCUS KEYWORD: ' + (art.focus_keyword || '')].join('\n'), { type: 'OBJECT', properties: { title: { type: 'STRING' } }, required: ['title'] });
+      var t = String(out.title || '').replace(/\s+/g, ' ').trim();
+      if (!t || fingerprint_(t) === fingerprint_(q.topic)) return;
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { title: t });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'title', t); });
+      log_('Editor', 'INFO', 'Retitled draft ' + q.id, { from: post.title, to: t }); n++;
+    } catch (e) { log_('Editor', 'ERROR', 'retitle failed ' + q.id, { error: String(e) }); }
+  });
+  return n + ' drafts retitled';
 }
 
 /** Process decisions in the Approvals sheet (approve/reject) */

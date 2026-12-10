@@ -50,6 +50,27 @@ function runPublish() {
   }
 }
 
+/** Give engine drafts an original ByteFront headline when the draft still carries the source's own headline. */
+function retitleDrafts() {
+  var n = 0;
+  rows_('Queue').filter(function (q) { return q.status === 'draft_in_blogger' && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN');
+      var same = fingerprint_(post.title) === fingerprint_(q.topic) || /^(we|we're|we’re|our|introducing|bringing|see what)\b/i.test(post.title);
+      if (!same) return;
+      var art = JSON.parse(readFile_(q.draft_json_file));
+      var out = gemini_(['Write one original headline for an independent technology magazine article. Rules: third person (never "we", "our", "introducing"); accurate, no clickbait; under 70 characters; must NOT reuse the wording of the SOURCE HEADLINE; include the main product or topic name.',
+        'SOURCE HEADLINE: ' + q.topic, 'ARTICLE SUMMARY: ' + art.direct_answer, 'FOCUS KEYWORD: ' + (art.focus_keyword || '')].join('\n'), { type: 'OBJECT', properties: { title: { type: 'STRING' } }, required: ['title'] });
+      var t = String(out.title || '').replace(/\s+/g, ' ').trim();
+      if (!t || fingerprint_(t) === fingerprint_(q.topic)) return;
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { title: t });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'title', t); });
+      log_('Editor', 'INFO', 'Retitled draft ' + q.id, { from: post.title, to: t }); n++;
+    } catch (e) { log_('Editor', 'ERROR', 'retitle failed ' + q.id, { error: String(e) }); }
+  });
+  return n + ' drafts retitled';
+}
+
 /** Process decisions in the Approvals sheet (approve/reject) */
 function runApprovals() {
   rows_('Approvals').forEach(function (a) {

@@ -32,6 +32,7 @@ function ensureSheets() {
 }
 
 function log_(agent, level, message, details) {
+  bumpCount_(agent, String(message).split(' ')[0]);
   try {
     sheet_('Log').appendRow([new Date(), agent, level, String(message).slice(0, 500), details ? JSON.stringify(details).slice(0, 2000) : '']);
   } catch (e) { console.log(agent + ' ' + level + ' ' + message); }
@@ -79,11 +80,18 @@ function markSeen_(title) { appendObj_('Seen', { fingerprint: fingerprint_(title
 
 function today_() { return Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd'); }
 
+/** Daily counters live in Script Properties (key cnt:<agent>:<first word>:<yyyy-MM-dd>) so caps never depend on how the Log sheet stores dates. */
+function bumpCount_(agent, word) {
+  if (!/^(Writer:drafted|Publisher:posted|Gemini:call)$/.test(agent + ':' + word)) return;
+  try {
+    var p = PropertiesService.getScriptProperties(), k = 'cnt:' + agent + ':' + word + ':' + today_();
+    var cur = Number(p.getProperty(k) || 0);
+    if (!cur) p.getKeys().forEach(function (x) { if (/^cnt:/.test(x) && x.slice(-10) !== today_()) p.deleteProperty(x); });
+    p.setProperty(k, String(cur + 1));
+  } catch (e) {}
+}
 function countToday_(agent, needle) {
-  var t = today_();
-  return rows_('Log').filter(function (r) {
-    return r.agent === agent && Utilities.formatDate(new Date(r.time), 'Asia/Karachi', 'yyyy-MM-dd') === t && String(r.message).indexOf(needle) === 0;
-  }).length;
+  return Number(PropertiesService.getScriptProperties().getProperty('cnt:' + agent + ':' + needle + ':' + today_()) || 0);
 }
 
 /** Draft/backup storage inside the Control Center spreadsheet (sheet "Files", chunked rows) — no Drive scope needed. */

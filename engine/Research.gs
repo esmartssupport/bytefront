@@ -40,6 +40,8 @@ function scoreItem_(it) {
   if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
+  // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grant|donat\w*|philanthrop\w*|policymakers?)\b/i.test(it.title)) s -= 12;
   return s;
 }
 
