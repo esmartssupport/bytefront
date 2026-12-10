@@ -35,7 +35,7 @@ function scoreItem_(it) {
   var s = 0, title = it.title + ' ' + it.summary;
   s += (4 - it.tier) * 3;                                              // official sources first
   var age = it.date ? (Date.now() - new Date(it.date).getTime()) / 36e5 : 48;
-  s += age < 24 ? 5 : age < 72 ? 3 : 0;                                // freshness
+  s += age < 6 ? 9 : age < 24 ? 5 : age < 72 ? 3 : 0;                  // freshness: breaking items jump the queue
   if (/\b(launch|announce|introduc|release|new|update|available|free)\b/i.test(title)) s += 3;
   if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
   if (BF.SENSITIVE.test(title)) s -= 6;
@@ -59,10 +59,16 @@ function runResearch() {
   all = all.filter(function (i) { return i.title && i.link; });
   all.forEach(function (i) { i.score = scoreItem_(i); });
   all.sort(function (a, b) { return b.score - a.score; });
-  var added = 0;
+  var added = 0, seen = {};
+  rows_('Seen').forEach(function (r) { seen[r.fingerprint] = 1; });
+  rows_('Published').forEach(function (r) { seen[fingerprint_(r.title)] = 1; });
+  rows_('Queue').forEach(function (r) { seen[fingerprint_(r.topic)] = 1; });
   for (var i = 0; i < all.length && added < want; i++) {
     var it = all[i];
-    if (it.score < 6 || isSeen_(it.title)) continue;
+    if (it.score < 15) break;                       // sorted by score: nothing below this is worth queueing on an hourly run
+    var fp = fingerprint_(it.title);
+    if (seen[fp]) continue;
+    seen[fp] = 1;
     var cat = categorise_(it);
     var id = 'Q' + Utilities.formatDate(new Date(), 'UTC', 'yyMMddHHmm') + '-' + (added + 1);
     appendObj_('Queue', { id: id, status: 'candidate', created: new Date(), category: cat, topic: it.title, focus_keyword: '', angle: it.summary, source_urls: it.link, source_name: it.source, tier: it.tier, score: it.score, updated: new Date() });

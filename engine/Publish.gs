@@ -29,7 +29,7 @@ function runPublish() {
   if (stopped_()) return;
   var q = rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'approved'; })[0];
   if (!q) return;
-  if (countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return log_('Publisher', 'INFO', 'Daily publish cap reached');
+  if (countToday_('Publisher', 'posted') >= dailyCap_(q)) return;
   setCell_('Queue', q._row, 'status', 'publishing');
   try {
     var art = JSON.parse(readFile_(q.draft_json_file));

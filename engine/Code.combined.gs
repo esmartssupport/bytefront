@@ -1,4 +1,4 @@
-/** ByteFront Engine v1.8 — generated 2026-12-10. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v1.9 — generated 2026-12-10. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
 
@@ -237,7 +237,7 @@ function scoreItem_(it) {
   var s = 0, title = it.title + ' ' + it.summary;
   s += (4 - it.tier) * 3;                                              // official sources first
   var age = it.date ? (Date.now() - new Date(it.date).getTime()) / 36e5 : 48;
-  s += age < 24 ? 5 : age < 72 ? 3 : 0;                                // freshness
+  s += age < 6 ? 9 : age < 24 ? 5 : age < 72 ? 3 : 0;                  // freshness: breaking items jump the queue
   if (/\b(launch|announce|introduc|release|new|update|available|free)\b/i.test(title)) s += 3;
   if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
   if (BF.SENSITIVE.test(title)) s -= 6;
@@ -261,10 +261,16 @@ function runResearch() {
   all = all.filter(function (i) { return i.title && i.link; });
   all.forEach(function (i) { i.score = scoreItem_(i); });
   all.sort(function (a, b) { return b.score - a.score; });
-  var added = 0;
+  var added = 0, seen = {};
+  rows_('Seen').forEach(function (r) { seen[r.fingerprint] = 1; });
+  rows_('Published').forEach(function (r) { seen[fingerprint_(r.title)] = 1; });
+  rows_('Queue').forEach(function (r) { seen[fingerprint_(r.topic)] = 1; });
   for (var i = 0; i < all.length && added < want; i++) {
     var it = all[i];
-    if (it.score < 6 || isSeen_(it.title)) continue;
+    if (it.score < 15) break;                       // sorted by score: nothing below this is worth queueing on an hourly run
+    var fp = fingerprint_(it.title);
+    if (seen[fp]) continue;
+    seen[fp] = 1;
     var cat = categorise_(it);
     var id = 'Q' + Utilities.formatDate(new Date(), 'UTC', 'yyMMddHHmm') + '-' + (added + 1);
     appendObj_('Queue', { id: id, status: 'candidate', created: new Date(), category: cat, topic: it.title, focus_keyword: '', angle: it.summary, source_urls: it.link, source_name: it.source, tier: it.tier, score: it.score, updated: new Date() });
@@ -415,12 +421,15 @@ function similarTopic_(topic) {
 }
 
 /** Draft the next candidate in the queue. Saves JSON to Drive and moves status to "drafted". */
+/** Fresh announcement from an official source (tier 1, under ~6 hours old when found). */
+function isBreaking_(q) { return Number(q.tier) === 1 && Number(q.score) >= 24 && /^Q/.test(String(q.id)); }
+function dailyCap_(q) { return cfg_('max_articles_per_day', 2) + (q && isBreaking_(q) ? 1 : 0); }
 function runWriterForce() { runWriter(true); }   // manual test run: ignores the daily cap
 function runWriter(force) {
   if (stopped_()) return;
-  if (force !== true && countToday_('Writer', 'drafted') >= 2 * cfg_('max_articles_per_day', 2)) return;   // up to 2 attempts per allowed article (QA rejects some)
   if (force !== true && rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'drafted'; }).length) return;   // finish what is in flight first
-  if (force !== true && countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return;
+  // news candidates older than 3 days are no longer news
+  rows_('Queue').forEach(function (r) { if (r.status === 'candidate' && /^Q/.test(r.id) && r.created && Date.now() - new Date(r.created).getTime() > 72 * 36e5) setCell_('Queue', r._row, 'status', 'stale'); });
   var cands = rows_('Queue').filter(function (r) { return r.status === 'candidate'; }).sort(function (a, b) { return b.score - a.score; }), cand = null;
   for (var ci = 0; ci < cands.length && !cand; ci++) {
     var dup = similarTopic_(cands[ci].topic);
@@ -428,6 +437,8 @@ function runWriter(force) {
     else cand = cands[ci];
   }
   if (!cand) return log_('Writer', 'INFO', 'No candidates in queue');
+  var cap = dailyCap_(cand);   // breaking official news gets one extra slot per day
+  if (force !== true && (countToday_('Writer', 'drafted') >= 2 * cap || countToday_('Publisher', 'posted') >= cap)) return;   // up to 2 attempts per allowed article (QA rejects some)
   setCell_('Queue', cand._row, 'status', 'writing'); setCell_('Queue', cand._row, 'updated', new Date());
   try {
     var research = gatherResearch_(cand);
@@ -456,7 +467,10 @@ function runWriter(force) {
   }
 }
 
-var CHECK_SCHEMA = { type: 'OBJECT', properties: { verdict: { type: 'STRING' }, unsupported_claims: { type: 'ARRAY', items: { type: 'STRING' } }, fixes_html: { type: 'STRING' }, sensitive: { type: 'BOOLEAN' }, notes: { type: 'STRING' } }, required: ['verdict', 'unsupported_claims', 'sensitive', 'notes'] };
+var CHECK_SCHEMA = { type: 'OBJECT', properties: { verdict: { type: 'STRING' }, unsupported_claims: { type: 'ARRAY', items: { type: 'STRING' } }, fixes_html: { type: 'STRING' }, sensitive: { type: 'BOOLEAN' }, policy_violation: { type: 'BOOLEAN' }, policy_reason: { type: 'STRING' }, notes: { type: 'STRING' } }, required: ['verdict', 'unsupported_claims', 'sensitive', 'policy_violation', 'notes'] };
+
+/** Hard block-list for content Google Publisher Policies (AdSense) never monetise. Deterministic, runs on title + body. */
+var POLICY_BLOCK = /\b(porn\w*|xxx|nudes?|escorts?|sex (video|chat|tape)|casino|sports? betting|bet(ting)? tips|crack(ed)? (version|software|apk)|keygen|serial key|torrent|pirated?|free (netflix|premium) accounts?|mod apk|hack (a |an |someone'?s )?(facebook|instagram|whatsapp|wifi|account)|carding|buy (weed|drugs|followers|backlinks)|vap(e|ing) (juice|shop)|firearms? for sale|payday loans?|get rich quick)\b/i;
 
 /** Fact-check the newest draft: claims vs. research material, source URL liveness, length, sensitivity. */
 function runFactCheck() {
@@ -478,10 +492,13 @@ function runFactCheck() {
     });
     if (art.sources.length < 1) issues.push('no live sources');
     var check = gemini_(['You are the Fact-Checking and Editorial Quality Agent. Compare the ARTICLE against the RESEARCH MATERIAL.',
-      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim). Sentences that merely point the reader to another ByteFront article (internal links to bytefront.blogspot.com) are navigation, not factual claims: never list them as unsupported.',
+      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim). Set policy_violation=true (and explain in policy_reason) if the article contains, promotes or links to anything Google Publisher Policies do not allow ads on: adult or sexual content; shocking, graphic or violent content; hate, harassment or bullying; dangerous or illegal acts (drugs, weapons, hacking or cracking instructions, malware, piracy, circumventing paywalls or copyright); deceptive or misleading claims, impersonation or fake endorsements; unreliable medical, health or financial claims; gambling; tobacco or recreational drugs; election or sensitive-event misinformation; anything unsuitable for a general family audience. Sentences that merely point the reader to another ByteFront article (internal links to bytefront.blogspot.com) are navigation, not factual claims: never list them as unsupported.',
       'ARTICLE TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + (art.research_excerpt || '')].join('\n\n'), CHECK_SCHEMA);
     if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
     if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
+    if (check.policy_violation) issues.push('publisher-policy risk: ' + (check.policy_reason || 'flagged by reviewer'));
+    var pb = POLICY_BLOCK.exec(art.title + ' ' + String(art.body_html).replace(/<[^>]+>/g, ' '));
+    if (pb) issues.push('publisher-policy block-list term: ' + pb[0]);
     var sensitive = !!check.sensitive || BF.SENSITIVE.test(art.title);
     setCell_('Queue', d._row, 'draft_json_file', saveFile_(d.id + '-draft.json', JSON.stringify(art)));
     if (issues.length) {
@@ -814,7 +831,7 @@ function runPublish() {
   if (stopped_()) return;
   var q = rows_('Queue').filter(function (r) { return r.status === 'verified' || r.status === 'approved'; })[0];
   if (!q) return;
-  if (countToday_('Publisher', 'posted') >= cfg_('max_articles_per_day', 2)) return log_('Publisher', 'INFO', 'Daily publish cap reached');
+  if (countToday_('Publisher', 'posted') >= dailyCap_(q)) return;
   setCell_('Queue', q._row, 'status', 'publishing');
   try {
     var art = JSON.parse(readFile_(q.draft_json_file));
@@ -1021,7 +1038,7 @@ function tick() {
     var stages = [];
     if (!cfg_('paused', false)) {
       stages.push(['Approvals', runApprovals]);
-      if (hour % 6 === 1) stages.push(['Research', runResearch]);          // 4x/day
+      stages.push(['Research', runResearch]);                               // every hour: catch new announcements quickly
       if (hour === 3) stages.push(['Keywords', runKeywords]);              // daily
       stages.push(['Writer', runWriter]);                                   // capped per day
       stages.push(['FactCheck', runFactCheck]);

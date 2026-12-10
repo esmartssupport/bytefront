@@ -20,7 +20,7 @@ function tick() {
     var stages = [];
     if (!cfg_('paused', false)) {
       stages.push(['Approvals', runApprovals]);
-      if (hour % 6 === 1) stages.push(['Research', runResearch]);          // 4x/day
+      stages.push(['Research', runResearch]);                               // every hour: catch new announcements quickly
       if (hour === 3) stages.push(['Keywords', runKeywords]);              // daily
       stages.push(['Writer', runWriter]);                                   // capped per day
       stages.push(['FactCheck', runFactCheck]);
