@@ -37,11 +37,11 @@ function scoreItem_(it) {
   var age = it.date ? (Date.now() - new Date(it.date).getTime()) / 36e5 : 48;
   s += age < 6 ? 9 : age < 24 ? 5 : age < 72 ? 3 : 0;                  // freshness: breaking items jump the queue
   if (/\b(launch|announce|introduc|release|new|update|available|free)\b/i.test(title)) s += 3;
-  if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
+  if (/\b(ai|gpt|chatgpt|openai|claude|anthropic|gemini|copilot|notebooklm|llms?|models?|agents?|tools?|apps?|software|chatbots?|android|chrome|windows|browser|security|privacy|phishing|passkeys?|passwords?|malware|scams?|search|chips?|robots?|coding|developers?)\b/i.test(title)) s += 3; else s -= 10;   // must be clearly on-niche
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
   // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
-  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grant|donat\w*|philanthrop\w*|policymakers?)\b/i.test(it.title)) s -= 12;
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
   return s;
 }
 

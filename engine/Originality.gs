@@ -126,3 +126,59 @@ function curateDrafts1210() {
   });
   return publishGoodDrafts(3);
 }
+
+
+// ===== v2.1 (2026-12-16): headline + niche gates, added after source-style headlines and off-niche posts went live =====
+function titleWords_(t) {
+  return String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !/^(the|and|for|with|how|what|new|more|your|you|are|its|from|that|this|will|can)$/.test(w); });
+}
+/** Deterministic headline checks: company voice, copied source headline, sloppy punctuation. */
+function titleIssues_(title, sourceTitle) {
+  var out = [], t = String(title || '').trim();
+  if (/\b(we|we're|we’re|we've|we’ve|our|ours)\b/i.test(t)) out.push('first-person headline');
+  if (/\.$/.test(t)) out.push('headline ends with a full stop');
+  if (t.length > 95) out.push('headline too long');
+  var a = titleWords_(t), b = titleWords_(sourceTitle);
+  if (b.length >= 4) { var shared = b.filter(function (w) { return a.indexOf(w) > -1; }).length; if (shared / b.length >= 0.6) out.push('headline copies the source headline'); }
+  return out;
+}
+/** Ask for an original third-person headline; returns '' when no acceptable one was produced. */
+function freshTitle_(art, sourceTitle) {
+  for (var i = 0; i < 2; i++) {
+    try {
+      var out = gemini_(['Write one original headline for an independent technology magazine article. Rules: third person (never "we", "our", "introducing", "meet"); plain and accurate, no hype words such as "biggest", "yet", "game-changing"; 45-75 characters; no full stop at the end; name the main product or topic; say what is new or what the reader learns. It must NOT reuse the phrasing of the SOURCE HEADLINE: keep only the product name and use different wording and structure for everything else.',
+        'SOURCE HEADLINE: ' + sourceTitle, 'CURRENT HEADLINE (not acceptable): ' + art.title, 'ARTICLE SUMMARY: ' + (art.direct_answer || ''), 'FOCUS KEYWORD: ' + (art.focus_keyword || '')].join('\n'), { type: 'OBJECT', properties: { title: { type: 'STRING' } }, required: ['title'] });
+      var t = String(out.title || '').replace(/\s+/g, ' ').replace(/\.$/, '').trim();
+      if (t && !titleIssues_(t, sourceTitle).length) return t;
+    } catch (e) {}
+  }
+  return '';
+}
+
+/** One-off clean-up 2026-12-16: move off-niche engine posts back to draft, give copied/first-person headlines an original one. */
+function cleanup1216() {
+  var res = { reverted: [], retitled: [], left: [] };
+  var off = /indie games|quantum-ready workforce|human rights defenders/i;
+  rows_('Queue').filter(function (q) { return q.status === 'published' && /^Q/.test(String(q.id)) && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN&fetchBody=false');
+      if (off.test(post.title) || off.test(q.topic)) {
+        bloggerApi_('post', '/posts/' + q.blogger_post_id + '/revert');
+        setCell_('Queue', q._row, 'status', 'draft_in_blogger'); setCell_('Queue', q._row, 'notes', 'HOLD - off-niche, moved back to draft 2026-12-16');
+        rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'status', 'draft'); });
+        res.reverted.push(post.title); return;
+      }
+      var ti = titleIssues_(post.title, q.topic);
+      if (!ti.length) return;
+      var art = { title: post.title }; try { art = JSON.parse(readFile_(q.draft_json_file)); art.title = post.title; } catch (e2) {}
+      var t = freshTitle_(art, q.topic);
+      if (!t) { res.left.push(post.title + ' [' + ti.join(', ') + ']'); return; }
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { title: t });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'title', t); });
+      res.retitled.push(post.title + ' => ' + t);
+    } catch (e) { res.left.push(String(q.topic).slice(0, 60) + ' ERROR ' + e); }
+  });
+  log_('Editor', 'INFO', 'cleanup1216', res);
+  Logger.log(JSON.stringify(res, null, 1));
+  return res;
+}

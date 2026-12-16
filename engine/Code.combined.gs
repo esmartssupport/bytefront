@@ -1,4 +1,4 @@
-/** ByteFront Engine v2.0 — generated 2026-12-10. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.1 — generated 2026-12-16. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
 
@@ -72,7 +72,6 @@ var CONFIG_DEFAULTS = [
   ['report_email', '', 'Optional: email address for daily/weekly reports.'],
   ['gsc_site', 'https://bytefront.blogspot.com/', 'Search Console property URL (after verification).']
 ];
-
 
 // ===== Sheets.gs =====
 /** ByteFront Engine — Sheet storage, logging and persistent task records */
@@ -198,7 +197,6 @@ function readFile_(name) {
   return parts.map(function (r) { return r[2]; }).join('');
 }
 
-
 // ===== Research.gs =====
 /** Agent 2 — International Trend Research + Agent 3 — Keyword Research & Content Strategy */
 
@@ -239,11 +237,11 @@ function scoreItem_(it) {
   var age = it.date ? (Date.now() - new Date(it.date).getTime()) / 36e5 : 48;
   s += age < 6 ? 9 : age < 24 ? 5 : age < 72 ? 3 : 0;                  // freshness: breaking items jump the queue
   if (/\b(launch|announce|introduc|release|new|update|available|free)\b/i.test(title)) s += 3;
-  if (/\b(ai|gpt|claude|gemini|copilot|llm|model|agent|tool|app|software)\b/i.test(title)) s += 3;
+  if (/\b(ai|gpt|chatgpt|openai|claude|anthropic|gemini|copilot|notebooklm|llms?|models?|agents?|tools?|apps?|software|chatbots?|android|chrome|windows|browser|security|privacy|phishing|passkeys?|passwords?|malware|scams?|search|chips?|robots?|coding|developers?)\b/i.test(title)) s += 3; else s -= 10;   // must be clearly on-niche
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
   // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
-  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grant|donat\w*|philanthrop\w*|policymakers?)\b/i.test(it.title)) s -= 12;
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
   return s;
 }
 
@@ -319,7 +317,6 @@ function addEvergreenCandidates_(n) {
     markSeen_(k); added++;
   }
 }
-
 
 // ===== Writer.gs =====
 /** Agent 4 — Content Writing, Agent 5 — Fact-Checking, Agents 7/8/9 — SEO/AEO/GEO build (Gemini free tier) */
@@ -467,7 +464,7 @@ function runWriter(force) {
   }
 }
 
-var CHECK_SCHEMA = { type: 'OBJECT', properties: { verdict: { type: 'STRING' }, unsupported_claims: { type: 'ARRAY', items: { type: 'STRING' } }, fixes_html: { type: 'STRING' }, sensitive: { type: 'BOOLEAN' }, policy_violation: { type: 'BOOLEAN' }, policy_reason: { type: 'STRING' }, notes: { type: 'STRING' } }, required: ['verdict', 'unsupported_claims', 'sensitive', 'policy_violation', 'notes'] };
+var CHECK_SCHEMA = { type: 'OBJECT', properties: { verdict: { type: 'STRING' }, unsupported_claims: { type: 'ARRAY', items: { type: 'STRING' } }, fixes_html: { type: 'STRING' }, sensitive: { type: 'BOOLEAN' }, policy_violation: { type: 'BOOLEAN' }, policy_reason: { type: 'STRING' }, off_niche: { type: 'BOOLEAN' }, notes: { type: 'STRING' } }, required: ['verdict', 'unsupported_claims', 'sensitive', 'policy_violation', 'notes'] };
 
 /** Hard block-list for content Google Publisher Policies (AdSense) never monetise. Deterministic, runs on title + body. */
 var POLICY_BLOCK = /\b(porn\w*|xxx|nudes?|escorts?|sex (video|chat|tape)|casino|sports? betting|bet(ting)? tips|crack(ed)? (version|software|apk)|keygen|serial key|torrent|pirated?|free (netflix|premium) accounts?|mod apk|hack (a |an |someone'?s )?(facebook|instagram|whatsapp|wifi|account)|carding|buy (weed|drugs|followers|backlinks)|vap(e|ing) (juice|shop)|firearms? for sale|payday loans?|get rich quick)\b/i;
@@ -486,16 +483,19 @@ function runFactCheck() {
     var orep = originalityReport_(art);
     if (orep.overlap > 0.15) issues.push('too close to source wording: ' + Math.round(orep.overlap * 100) + '% overlap');
     if (orep.voice.length) issues.push('company first-person voice: ' + orep.voice[0]);
+    var ti = titleIssues_(art.title, d.topic);
+    if (ti.length) { var nt = freshTitle_(art, d.topic); if (nt) art.title = nt; ti = titleIssues_(art.title, d.topic); if (ti.length) issues.push('headline: ' + ti.join(', ')); }
     // URL liveness
     art.sources = (art.sources || []).filter(function (s) {
       try { var r = UrlFetchApp.fetch(s.url, { muteHttpExceptions: true, followRedirects: true }); return r.getResponseCode() < 400; } catch (e) { return false; }
     });
     if (art.sources.length < 1) issues.push('no live sources');
     var check = gemini_(['You are the Fact-Checking and Editorial Quality Agent. Compare the ARTICLE against the RESEARCH MATERIAL.',
-      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim). Set policy_violation=true (and explain in policy_reason) if the article contains, promotes or links to anything Google Publisher Policies do not allow ads on: adult or sexual content; shocking, graphic or violent content; hate, harassment or bullying; dangerous or illegal acts (drugs, weapons, hacking or cracking instructions, malware, piracy, circumventing paywalls or copyright); deceptive or misleading claims, impersonation or fake endorsements; unreliable medical, health or financial claims; gambling; tobacco or recreational drugs; election or sensitive-event misinformation; anything unsuitable for a general family audience. Sentences that merely point the reader to another ByteFront article (internal links to bytefront.blogspot.com) are navigation, not factual claims: never list them as unsupported.',
+      'Return verdict "pass" only if every specific factual claim (names, dates, prices, features, availability, statistics) is supported by the material or is general, widely-known knowledge; otherwise "fail" and list unsupported_claims. If the article can be fixed by deleting or softening unsupported sentences, return the corrected full body_html in fixes_html and verdict "fixed". Set sensitive=true if the topic is controversial, legal, political, medical, financial advice or otherwise needs human approval. Also flag clickbait, invented testing/quotes, or duplicated content from sources (copying sentences verbatim). Set policy_violation=true (and explain in policy_reason) if the article contains, promotes or links to anything Google Publisher Policies do not allow ads on: adult or sexual content; shocking, graphic or violent content; hate, harassment or bullying; dangerous or illegal acts (drugs, weapons, hacking or cracking instructions, malware, piracy, circumventing paywalls or copyright); deceptive or misleading claims, impersonation or fake endorsements; unreliable medical, health or financial claims; gambling; tobacco or recreational drugs; election or sensitive-event misinformation; anything unsuitable for a general family audience. Sentences that merely point the reader to another ByteFront article (internal links to bytefront.blogspot.com) are navigation, not factual claims: never list them as unsupported. Set off_niche=true if the article is NOT primarily useful to a general reader interested in AI, software and apps, consumer technology, cybersecurity awareness or digital productivity - for example video-game release round-ups, corporate philanthropy, grants, workforce or education programmes, awards, hiring, events, human-rights or policy advocacy, company culture pieces.',
       'ARTICLE TITLE: ' + art.title, 'ARTICLE BODY:\n' + art.body_html, 'RESEARCH MATERIAL:\n' + (art.research_excerpt || '')].join('\n\n'), CHECK_SCHEMA);
     if (check.verdict === 'fixed' && check.fixes_html) art.body_html = check.fixes_html;
     if (check.verdict === 'fail') issues.push('unsupported: ' + check.unsupported_claims.join('; '));
+    if (check.off_niche) issues.push('off-niche topic for ByteFront');
     if (check.policy_violation) issues.push('publisher-policy risk: ' + (check.policy_reason || 'flagged by reviewer'));
     var pb = POLICY_BLOCK.exec(art.title + ' ' + String(art.body_html).replace(/<[^>]+>/g, ' '));
     if (pb) issues.push('publisher-policy block-list term: ' + pb[0]);
@@ -528,7 +528,6 @@ function buildHtml_(art, noImage) {
   if (art.sources && art.sources.length) h += '<div class="bf-sources"><h2>Sources</h2><ol>' + art.sources.map(function (s) { return '<li><a href="' + esc(s.url) + '" rel="noopener" target="_blank">' + esc(s.title) + '</a></li>'; }).join('') + '</ol></div>';
   return h;
 }
-
 
 // ===== Originality.gs =====
 /**
@@ -659,6 +658,61 @@ function curateDrafts1210() {
   return publishGoodDrafts(3);
 }
 
+
+// ===== v2.1 (2026-12-16): headline + niche gates, added after source-style headlines and off-niche posts went live =====
+function titleWords_(t) {
+  return String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !/^(the|and|for|with|how|what|new|more|your|you|are|its|from|that|this|will|can)$/.test(w); });
+}
+/** Deterministic headline checks: company voice, copied source headline, sloppy punctuation. */
+function titleIssues_(title, sourceTitle) {
+  var out = [], t = String(title || '').trim();
+  if (/\b(we|we're|we’re|we've|we’ve|our|ours)\b/i.test(t)) out.push('first-person headline');
+  if (/\.$/.test(t)) out.push('headline ends with a full stop');
+  if (t.length > 95) out.push('headline too long');
+  var a = titleWords_(t), b = titleWords_(sourceTitle);
+  if (b.length >= 4) { var shared = b.filter(function (w) { return a.indexOf(w) > -1; }).length; if (shared / b.length >= 0.6) out.push('headline copies the source headline'); }
+  return out;
+}
+/** Ask for an original third-person headline; returns '' when no acceptable one was produced. */
+function freshTitle_(art, sourceTitle) {
+  for (var i = 0; i < 2; i++) {
+    try {
+      var out = gemini_(['Write one original headline for an independent technology magazine article. Rules: third person (never "we", "our", "introducing", "meet"); plain and accurate, no hype words such as "biggest", "yet", "game-changing"; 45-75 characters; no full stop at the end; name the main product or topic; say what is new or what the reader learns. It must NOT reuse the phrasing of the SOURCE HEADLINE: keep only the product name and use different wording and structure for everything else.',
+        'SOURCE HEADLINE: ' + sourceTitle, 'CURRENT HEADLINE (not acceptable): ' + art.title, 'ARTICLE SUMMARY: ' + (art.direct_answer || ''), 'FOCUS KEYWORD: ' + (art.focus_keyword || '')].join('\n'), { type: 'OBJECT', properties: { title: { type: 'STRING' } }, required: ['title'] });
+      var t = String(out.title || '').replace(/\s+/g, ' ').replace(/\.$/, '').trim();
+      if (t && !titleIssues_(t, sourceTitle).length) return t;
+    } catch (e) {}
+  }
+  return '';
+}
+
+/** One-off clean-up 2026-12-16: move off-niche engine posts back to draft, give copied/first-person headlines an original one. */
+function cleanup1216() {
+  var res = { reverted: [], retitled: [], left: [] };
+  var off = /indie games|quantum-ready workforce|human rights defenders/i;
+  rows_('Queue').filter(function (q) { return q.status === 'published' && /^Q/.test(String(q.id)) && q.blogger_post_id; }).forEach(function (q) {
+    try {
+      var post = bloggerApi_('get', '/posts/' + q.blogger_post_id, null, 'view=ADMIN&fetchBody=false');
+      if (off.test(post.title) || off.test(q.topic)) {
+        bloggerApi_('post', '/posts/' + q.blogger_post_id + '/revert');
+        setCell_('Queue', q._row, 'status', 'draft_in_blogger'); setCell_('Queue', q._row, 'notes', 'HOLD - off-niche, moved back to draft 2026-12-16');
+        rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'status', 'draft'); });
+        res.reverted.push(post.title); return;
+      }
+      var ti = titleIssues_(post.title, q.topic);
+      if (!ti.length) return;
+      var art = { title: post.title }; try { art = JSON.parse(readFile_(q.draft_json_file)); art.title = post.title; } catch (e2) {}
+      var t = freshTitle_(art, q.topic);
+      if (!t) { res.left.push(post.title + ' [' + ti.join(', ') + ']'); return; }
+      bloggerApi_('patch', '/posts/' + q.blogger_post_id, { title: t });
+      rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'title', t); });
+      res.retitled.push(post.title + ' => ' + t);
+    } catch (e) { res.left.push(String(q.topic).slice(0, 60) + ' ERROR ' + e); }
+  });
+  log_('Editor', 'INFO', 'cleanup1216', res);
+  Logger.log(JSON.stringify(res, null, 1));
+  return res;
+}
 
 // ===== Images.gs =====
 /**
@@ -823,7 +877,6 @@ function replaceLaunchImages() {
   return n + ' posts updated';
 }
 
-
 // ===== Publish.gs =====
 /** Agent 10 — Blogger Publishing (official Blogger API v3, authorised with the owner's own account) */
 
@@ -936,7 +989,6 @@ function runBackup() {
   dash_('Last backup', today_());
 }
 
-
 // ===== Monitor.gs =====
 /** Agent 11/12/13 support — Monitoring, Search Console, content refresh checks, AdSense readiness, reports */
 
@@ -1039,7 +1091,6 @@ function buildReport_(type) {
   return rep;
 }
 
-
 // ===== Manager.gs =====
 /** Agent 1 — Master Website Manager: orchestration, schedules, controls, reports */
 
@@ -1126,7 +1177,6 @@ function setCfg_(k, v) { var sh = sheet_('Config'), d = sh.getDataRange().getVal
 function pauseAutomation() { setCfg_('paused', 'true'); log_('Manager', 'INFO', 'Paused by user'); dash_('Automation status', 'PAUSED'); }
 function resumeAutomation() { setCfg_('paused', 'false'); setCfg_('emergency_stop', 'false'); log_('Manager', 'INFO', 'Resumed by user'); dash_('Automation status', 'RUNNING'); }
 function emergencyStop() { setCfg_('emergency_stop', 'true'); setCfg_('paused', 'true'); log_('Manager', 'WARN', 'EMERGENCY STOP by user'); dash_('Automation status', 'EMERGENCY STOP'); }
-
 
 
 // ===== Launch.gs =====
