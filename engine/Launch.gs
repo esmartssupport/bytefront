@@ -81,3 +81,30 @@ function publishRepoTools() {
   Logger.log(res.join('\n'));
   return res;
 }
+
+
+/** Add one contextual "free tool" line to existing articles where a ByteFront tool is directly relevant. Idempotent (skips posts that already have it). */
+function linkToolsInArticles() {
+  var MAP = [
+    [/better ai prompts|prompt/i, 'ai-prompt-builder', 'AI Prompt Builder', 'turn a role, task and context into a structured prompt for ChatGPT, Claude or Gemini'],
+    [/hallucination/i, 'ai-prompt-builder', 'AI Prompt Builder', 'build prompts that tell the model to say when it is unsure instead of guessing'],
+    [/passkey|password|phishing/i, 'password-generator', 'Secure Password Generator', 'create a strong random password in your browser for accounts that do not support passkeys yet'],
+    [/chatgpt vs claude|plans, prices|api pric|energy and water|token/i, 'ai-api-cost-calculator', 'AI API Cost Calculator', 'estimate what an OpenAI, Claude or Gemini integration costs per month'],
+    [/ai agent/i, 'ai-token-counter', 'AI Token Counter', 'check how much of a context window a prompt uses before you send it'],
+    [/free ai tools|best free/i, 'free-online-tools', 'Free Online Tools', 'browser-based image, PDF, QR, text and AI utilities with no sign-up']
+  ];
+  var res = [], posts = [], token = '';
+  do { var page = bloggerApi_('get', '/posts', null, 'status=live&maxResults=50&fetchBodies=true' + (token ? '&pageToken=' + token : '')); posts = posts.concat(page.items || []); token = page.nextPageToken || ''; } while (token);
+  posts.forEach(function (p) {
+    try {
+      var c = String(p.content || ''); if (c.indexOf('bf-toolcta') > -1) return;
+      var m = MAP.filter(function (x) { return x[0].test(p.title); })[0]; if (!m) return;
+      var box = '<p class="bf-toolcta" style="border:1px solid #dbe3f0;border-left:4px solid #2563EB;border-radius:10px;padding:12px 16px;background:rgba(37,99,235,.05);font-family:Inter,system-ui,sans-serif;font-size:16px"><strong>Free tool:</strong> <a href="https://bytefront.blogspot.com/p/' + m[1] + '.html">ByteFront ' + m[2] + '</a> lets you ' + m[3] + '.</p>';
+      var i = c.indexOf('<h2'); if (i < 0) return;
+      var j = c.indexOf('<h2', i + 3); var at = j > -1 ? j : i;          // before the second section, so it sits inside the article body
+      bloggerApi_('patch', '/posts/' + p.id, { content: c.slice(0, at) + box + c.slice(at) });
+      res.push(p.title + ' -> ' + m[1]);
+    } catch (e) { res.push(p.title + ' ERROR ' + e); }
+  });
+  log_('SEO', 'INFO', 'linkToolsInArticles', res); Logger.log(res.join('\n')); return res;
+}

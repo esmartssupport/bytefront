@@ -41,7 +41,7 @@ function scoreItem_(it) {
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
   // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
-  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|grant program\w*|funds?|funding|funded|fund\w* research|researchers? (get|receive)|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
   return s;
 }
 

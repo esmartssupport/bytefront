@@ -53,12 +53,24 @@ var ARTICLE_SCHEMA = {
   }, required: ['title', 'description', 'focus_keyword', 'labels', 'direct_answer', 'body_html', 'takeaways', 'faq', 'sources', 'image_alt', 'image_query']
 };
 
+/** ByteFront free tools the writer may link to. At most one, and only when the article topic makes it genuinely useful. */
+var TOOL_LINKS = ['FREE BYTEFRONT TOOLS (use AT MOST ONE of these as an internal link, and only if it is directly useful for this article\'s topic; otherwise use none):',
+  'AI Prompt Builder (prompt writing for ChatGPT, Claude, Gemini) | https://bytefront.blogspot.com/p/ai-prompt-builder.html',
+  'AI Token Counter (tokens, context windows) | https://bytefront.blogspot.com/p/ai-token-counter.html',
+  'AI API Cost Calculator (model API pricing) | https://bytefront.blogspot.com/p/ai-api-cost-calculator.html',
+  'Password Generator (account security, passwords) | https://bytefront.blogspot.com/p/password-generator.html',
+  'EXIF Remover (photo privacy, metadata) | https://bytefront.blogspot.com/p/exif-remover.html',
+  'Image Compressor (image size, web performance) | https://bytefront.blogspot.com/p/compress-image.html',
+  'QR Code Generator (QR codes, Wi-Fi sharing) | https://bytefront.blogspot.com/p/qr-code-generator.html',
+  'Merge PDF (PDF documents) | https://bytefront.blogspot.com/p/merge-pdf.html',
+  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html'].join('\n');
+
 function writerPrompt_(q, research, internal) {
   return [
     'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
     'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
     'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: body_html MUST contain at least 900 words (target 1000-1400). Reach that length with real substance from the material - background, how it works, who it affects, practical steps, limitations - never with filler or repetition. (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. Write your OWN headline: never reuse or lightly edit the source headline. ByteFront is an independent magazine, so always write about companies in the third person - never "we", "our" or "introducing" in the voice of the company, in the title or the body. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
-    'INTERNAL LINKS (title | url):\n' + internal,
+    'INTERNAL LINKS (title | url):\n' + internal + '\n' + TOOL_LINKS,
     'RESEARCH MATERIAL:\n' + research
   ].join('\n\n');
 }

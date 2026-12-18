@@ -1,4 +1,4 @@
-/** ByteFront Engine v2.4 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.5 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 /** Run once from the editor to grant every permission the engine needs (shows Google's consent screen for any that are missing). */
 function authorizeAll() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return 'all scopes granted'; }
@@ -243,7 +243,7 @@ function scoreItem_(it) {
   if (BF.SENSITIVE.test(title)) s -= 6;
   if (/\b(opinion|rumou?r|leak|allegedly|reportedly)\b/i.test(title)) s -= 4;  // no rumours as fact
   // corporate PR with little reader value (offices, hiring, fellowships, events, awards) is not ByteFront material
-  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
+  if (/\b(office|offices|campus|neighbou?rs?|fellowship|hiring|careers?|award|anniversary|celebrat\w*|intensive|summit|conference recap|grants?|donat\w*|philanthrop\w*|policymakers?|grant program\w*|funds?|funding|funded|fund\w* research|researchers? (get|receive)|workforce|scholarships?|nonprofits?|human rights|defenders?|honou?ring|indie|games?|gaming|students? program\w*|community|diversity|sustainab\w*)\b/i.test(it.title)) s -= 12;
   return s;
 }
 
@@ -376,12 +376,24 @@ var ARTICLE_SCHEMA = {
   }, required: ['title', 'description', 'focus_keyword', 'labels', 'direct_answer', 'body_html', 'takeaways', 'faq', 'sources', 'image_alt', 'image_query']
 };
 
+/** ByteFront free tools the writer may link to. At most one, and only when the article topic makes it genuinely useful. */
+var TOOL_LINKS = ['FREE BYTEFRONT TOOLS (use AT MOST ONE of these as an internal link, and only if it is directly useful for this article\'s topic; otherwise use none):',
+  'AI Prompt Builder (prompt writing for ChatGPT, Claude, Gemini) | https://bytefront.blogspot.com/p/ai-prompt-builder.html',
+  'AI Token Counter (tokens, context windows) | https://bytefront.blogspot.com/p/ai-token-counter.html',
+  'AI API Cost Calculator (model API pricing) | https://bytefront.blogspot.com/p/ai-api-cost-calculator.html',
+  'Password Generator (account security, passwords) | https://bytefront.blogspot.com/p/password-generator.html',
+  'EXIF Remover (photo privacy, metadata) | https://bytefront.blogspot.com/p/exif-remover.html',
+  'Image Compressor (image size, web performance) | https://bytefront.blogspot.com/p/compress-image.html',
+  'QR Code Generator (QR codes, Wi-Fi sharing) | https://bytefront.blogspot.com/p/qr-code-generator.html',
+  'Merge PDF (PDF documents) | https://bytefront.blogspot.com/p/merge-pdf.html',
+  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html'].join('\n');
+
 function writerPrompt_(q, research, internal) {
   return [
     'You are the Content Writing Agent for ByteFront, an international AI & technology magazine (audience: US, UK, Canada, Australia, Europe, UAE, Singapore). Write in professional, natural, easy-to-understand English (US spelling).',
     'TASK: Write an original, genuinely useful article. Category: ' + q.category + '. Topic: ' + q.topic + '. Focus keyword: ' + (q.focus_keyword || q.topic) + '. Angle/context: ' + q.angle,
     'STRICT RULES: (1) Use ONLY facts present in the RESEARCH MATERIAL below. If a detail (price, date, feature, availability) is not in the material, do not state it. (2) Never invent first-hand testing, personal experience, quotes, statistics or expert opinions. (3) No clickbait, no filler, no keyword stuffing, no phrases like "in today\'s fast-paced world". (4) Answer the main question in the first 2 sentences (direct_answer). (5) Use question-based H2/H3 headings where natural, short paragraphs, lists, and a comparison table when comparing. (6) Length: body_html MUST contain at least 900 words (target 1000-1400). Reach that length with real substance from the material - background, how it works, who it affects, practical steps, limitations - never with filler or repetition. (7) body_html must be clean HTML using only p, h2, h3, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, code, pre, blockquote. No h1, no inline styles, no images. (8) Include 2-3 contextual internal links from the INTERNAL LINKS list where relevant, as <a href="URL">anchor</a>. (9) sources: 2-6 reliable references taken from the research material URLs only. (10) labels: first label must be the category (' + q.category + '); add 1-3 of: ' + BF.CATEGORIES.join(', ') + '. (11) description: 140-160 characters, contains the focus keyword naturally. (12) title: compelling but accurate, contains the focus keyword, under 70 characters if possible. Write your OWN headline: never reuse or lightly edit the source headline. ByteFront is an independent magazine, so always write about companies in the third person - never "we", "our" or "introducing" in the voice of the company, in the title or the body. (13) image_query: 2-4 concrete, visual English words describing a REAL photograph that fits this article for a stock-photo search (e.g. "laptop coffee desk", "smartphone chat app", "padlock keyboard"); never brand names or abstract concepts. image_alt: a descriptive alt text for that photo.',
-    'INTERNAL LINKS (title | url):\n' + internal,
+    'INTERNAL LINKS (title | url):\n' + internal + '\n' + TOOL_LINKS,
     'RESEARCH MATERIAL:\n' + research
   ].join('\n\n');
 }
@@ -1354,4 +1366,31 @@ function publishRepoTools() {
   log_('Tools', 'INFO', 'publishRepoTools', res);
   Logger.log(res.join('\n'));
   return res;
+}
+
+
+/** Add one contextual "free tool" line to existing articles where a ByteFront tool is directly relevant. Idempotent (skips posts that already have it). */
+function linkToolsInArticles() {
+  var MAP = [
+    [/better ai prompts|prompt/i, 'ai-prompt-builder', 'AI Prompt Builder', 'turn a role, task and context into a structured prompt for ChatGPT, Claude or Gemini'],
+    [/hallucination/i, 'ai-prompt-builder', 'AI Prompt Builder', 'build prompts that tell the model to say when it is unsure instead of guessing'],
+    [/passkey|password|phishing/i, 'password-generator', 'Secure Password Generator', 'create a strong random password in your browser for accounts that do not support passkeys yet'],
+    [/chatgpt vs claude|plans, prices|api pric|energy and water|token/i, 'ai-api-cost-calculator', 'AI API Cost Calculator', 'estimate what an OpenAI, Claude or Gemini integration costs per month'],
+    [/ai agent/i, 'ai-token-counter', 'AI Token Counter', 'check how much of a context window a prompt uses before you send it'],
+    [/free ai tools|best free/i, 'free-online-tools', 'Free Online Tools', 'browser-based image, PDF, QR, text and AI utilities with no sign-up']
+  ];
+  var res = [], posts = [], token = '';
+  do { var page = bloggerApi_('get', '/posts', null, 'status=live&maxResults=50&fetchBodies=true' + (token ? '&pageToken=' + token : '')); posts = posts.concat(page.items || []); token = page.nextPageToken || ''; } while (token);
+  posts.forEach(function (p) {
+    try {
+      var c = String(p.content || ''); if (c.indexOf('bf-toolcta') > -1) return;
+      var m = MAP.filter(function (x) { return x[0].test(p.title); })[0]; if (!m) return;
+      var box = '<p class="bf-toolcta" style="border:1px solid #dbe3f0;border-left:4px solid #2563EB;border-radius:10px;padding:12px 16px;background:rgba(37,99,235,.05);font-family:Inter,system-ui,sans-serif;font-size:16px"><strong>Free tool:</strong> <a href="https://bytefront.blogspot.com/p/' + m[1] + '.html">ByteFront ' + m[2] + '</a> lets you ' + m[3] + '.</p>';
+      var i = c.indexOf('<h2'); if (i < 0) return;
+      var j = c.indexOf('<h2', i + 3); var at = j > -1 ? j : i;          // before the second section, so it sits inside the article body
+      bloggerApi_('patch', '/posts/' + p.id, { content: c.slice(0, at) + box + c.slice(at) });
+      res.push(p.title + ' -> ' + m[1]);
+    } catch (e) { res.push(p.title + ' ERROR ' + e); }
+  });
+  log_('SEO', 'INFO', 'linkToolsInArticles', res); Logger.log(res.join('\n')); return res;
 }
