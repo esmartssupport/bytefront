@@ -49,3 +49,34 @@ function publishRepoArticles() {
   });
   return done + ' published, ' + skipped + ' already live';
 }
+
+
+/**
+ * Free Online Tools: create or update Blogger PAGES from src/tools/<slug>.json in the repo ({slug, url_title, title, html}).
+ * A new page is created with the short url_title so Blogger gives it the clean address /p/<slug>.html, then renamed to the SEO title.
+ * Existing pages (matched by address) are updated in place, so the address never changes. Posts and the news pipeline are not touched.
+ */
+function publishRepoTools() {
+  var base = 'https://raw.githubusercontent.com/esmartssupport/bytefront/refs/heads/main/src/tools/';
+  var get = function (name) { return UrlFetchApp.fetch(base + name + '?nc=' + Date.now(), { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } }); };
+  var m = get('manifest.json');
+  if (m.getResponseCode() !== 200) { log_('Tools', 'ERROR', 'tools manifest.json not found', { status: m.getResponseCode() }); return 'no manifest'; }
+  var pages = (bloggerApi_('get', '/pages', null, 'fetchBodies=false&maxResults=100').items) || [];
+  var res = [];
+  JSON.parse(m.getContentText()).slugs.forEach(function (slug) {
+    try {
+      var r = get(slug + '.json');
+      if (r.getResponseCode() !== 200) { res.push(slug + ' MISSING in repo'); return; }
+      var t = JSON.parse(r.getContentText()), re = new RegExp('/p/' + slug + '\\.html$');
+      if (POLICY_BLOCK.test(t.title)) { res.push(slug + ' blocked by policy check'); return; }
+      var ex = pages.filter(function (p) { return re.test(p.url || ''); })[0];
+      if (ex) { bloggerApi_('patch', '/pages/' + ex.id, { title: t.title, content: t.html }); res.push(slug + ' updated ' + ex.url); return; }
+      var np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html });
+      bloggerApi_('patch', '/pages/' + np.id, { title: t.title });
+      res.push(slug + (re.test(np.url || '') ? ' created ' : ' created with UNEXPECTED address ') + np.url);
+    } catch (e) { res.push(slug + ' ERROR ' + e); }
+  });
+  log_('Tools', 'INFO', 'publishRepoTools', res);
+  Logger.log(res.join('\n'));
+  return res;
+}
