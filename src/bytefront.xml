@@ -62,7 +62,10 @@
 <!-- Fonts (free, Google Fonts) -->
 <link href='https://fonts.googleapis.com' rel='preconnect'/>
 <link crossorigin='anonymous' href='https://fonts.gstatic.com' rel='preconnect'/>
-<link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&amp;display=swap' rel='stylesheet'/>
+<link href='https://cdn.stocksnap.io' rel='preconnect'/>
+<link as='style' href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&amp;display=swap' rel='preload'/>
+<link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&amp;display=swap' media='print' onload='this.media=&quot;all&quot;' rel='stylesheet'/>
+<noscript><link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&amp;display=swap' rel='stylesheet'/></noscript>
 
 <!-- Structured data: Organization + WebSite (homepage only) -->
 <b:if cond='data:blog.pageType == &quot;index&quot; and not data:blog.searchLabel and not data:blog.searchQuery'>
@@ -204,6 +207,11 @@ button{font:inherit;cursor:pointer}
 
 /* ---------- Section headings ---------- */
 .sec{padding:36px 0 8px}
+.bf-tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.bf-tool{display:block;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);text-decoration:none;color:var(--text);transition:border-color .15s ease,transform .15s ease}
+.bf-tool b{display:block;font-size:15px;margin-bottom:2px}
+.bf-tool span{font-size:13px;color:var(--text-3)}
+.bf-tool:hover{border-color:var(--front);transform:translateY(-2px)}
 .sec__head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:18px}
 .sec__title{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
 .sec__title::before{content:"";width:6px;height:22px;border-radius:3px;background:var(--front)}
@@ -399,6 +407,7 @@ button{font:inherit;cursor:pointer}
     <nav aria-label='Main navigation' class='nav'>
       <a href='/search/label/AI%20News'>AI News</a>
       <a href='/search/label/AI%20Tools'>AI Tools</a>
+      <a href='/p/free-online-tools.html'>Free Tools</a>
       <a href='/search/label/Tutorials'>Tutorials</a>
       <a href='/search/label/Comparisons'>Comparisons</a>
       <a href='/search/label/Reviews'>Reviews</a>
@@ -424,6 +433,7 @@ button{font:inherit;cursor:pointer}
   <nav aria-label='Mobile navigation' class='drawer' id='drawer'>
     <a href='/search/label/AI%20News'>AI News</a>
     <a href='/search/label/AI%20Tools'>AI Tools</a>
+      <a href='/p/free-online-tools.html'>Free Tools</a>
     <a href='/search/label/Free%20AI%20Tools'>Free AI Tools</a>
     <a href='/search/label/Tutorials'>Tutorials</a>
     <a href='/search/label/Comparisons'>Comparisons</a>
@@ -441,6 +451,27 @@ button{font:inherit;cursor:pointer}
 
   <section class='sec' aria-label='Featured'>
     <div class='hero' data-feed='' data-count='4' data-layout='hero' id='heroFeed'><div class='skeleton card--lead'></div><div class='skeleton'></div><div class='skeleton'></div><div class='skeleton'></div></div>
+  </section>
+
+  <section aria-label='Free online tools' class='sec'>
+    <div class='sec__head'><h2 class='sec__title'>Free Online Tools</h2><a class='sec__more' href='/p/free-online-tools.html'>All free tools &#8594;</a></div>
+    <div class='bf-tools'>
+      <a class='bf-tool' href='/p/compress-image.html'><b>Image Compressor</b><span>Shrink a photo to 100KB or any size</span></a>
+      <a class='bf-tool' href='/p/image-converter.html'><b>PNG to WebP Converter</b><span>Convert JPG, PNG and WebP images</span></a>
+      <a class='bf-tool' href='/p/ai-prompt-builder.html'><b>AI Prompt Builder</b><span>Structured prompts for Claude and ChatGPT</span></a>
+      <a class='bf-tool' href='/p/word-counter.html'><b>Word Counter</b><span>Words, characters and reading time</span></a>
+      <a class='bf-tool' href='/p/password-generator.html'><b>Password Generator</b><span>Strong random passwords</span></a>
+      <a class='bf-tool' href='/p/json-formatter.html'><b>JSON Formatter</b><span>Beautify, minify and validate JSON</span></a>
+      <a class='bf-tool' href='/p/image-resizer.html'><b>Image Resizer</b><span>Exact sizes for Instagram, YouTube and more</span></a>
+      <a class='bf-tool' href='/p/exif-remover.html'><b>EXIF Remover</b><span>Strip GPS and camera data from photos</span></a>
+      <a class='bf-tool' href='/p/merge-pdf.html'><b>Merge PDF</b><span>Combine PDFs without uploading them</span></a>
+      <a class='bf-tool' href='/p/split-pdf.html'><b>Split PDF</b><span>Extract pages or page ranges</span></a>
+      <a class='bf-tool' href='/p/qr-code-generator.html'><b>QR Code Generator</b><span>Wi-Fi, link and WhatsApp QR codes</span></a>
+      <a class='bf-tool' href='/p/ai-token-counter.html'><b>AI Token Counter</b><span>Count tokens before you send a prompt</span></a>
+      <a class='bf-tool' href='/p/ai-api-cost-calculator.html'><b>AI API Cost Calculator</b><span>Monthly cost for OpenAI, Claude, Gemini</span></a>
+      <a class='bf-tool' href='/p/csv-to-json.html'><b>CSV to JSON Converter</b><span>Convert CSV and JSON both ways</span></a>
+      <a class='bf-tool' href='/p/slug-generator.html'><b>Slug Generator</b><span>Clean URL slugs from any title</span></a>
+    </div>
   </section>
 
   <section class='sec'>
@@ -849,7 +880,8 @@ button{font:inherit;cursor:pointer}
         <h3>Topics</h3>
         <ul>
           <li><a href='/search/label/AI%20News'>AI News</a></li>
-          <li><a href='/search/label/AI%20Tools'>AI Tools</a></li>
+          <li><a href='/search/label/AI%20Tools'>AI Tools</a>
+      <a href='/p/free-online-tools.html'>Free Tools</a></li>
           <li><a href='/search/label/Free%20AI%20Tools'>Free AI Tools</a></li>
           <li><a href='/search/label/Tutorials'>Tutorials</a></li>
           <li><a href='/search/label/Comparisons'>Comparisons</a></li>
@@ -919,12 +951,12 @@ button{font:inherit;cursor:pointer}
   var cbN=0;
   function jsonp(url,cb){var name='bf_cb_'+(cbN++);window[name]=function(data){cb(data);try{delete window[name];}catch(e){window[name]=undefined;}};var s=d.createElement('script');s.src=url+(url.indexOf('?')>-1?'&':'?')+'callback='+name;s.async=true;s.onerror=function(){cb(null);};d.head.appendChild(s);}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-  function thumb(u,w){if(!u)return '';if(/images\.pexels\.com/.test(u)){var h=Math.round(w*9/16);return u.replace(/([?&])w=\d+/,'$1w='+w).replace(/([?&])h=\d+/,'$1h='+h);}return u.replace(/\/s\d+(-c)?\//,'/s'+w+'/').replace(/=s\d+(-c)?(?=$|&)/,'=s'+w);}
+  function thumb(u,w){if(!u)return '';var wm=/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)\/([0-9a-f]\/[0-9a-f]{2})\/([^\/?#]+\.(?:jpe?g|png))(?:[?#].*)?$/i.exec(u);if(wm){return wm[1]+'/thumb/'+wm[2]+'/'+wm[3]+'/'+(w<=240?330:(w<=800?500:960))+'px-'+wm[3];}if(w<=240&&u.indexOf('cdn.stocksnap.io/img-thumbs/960w/')>-1){return u.replace('/960w/','/280h/');}if(/images\.pexels\.com/.test(u)){var h=Math.round(w*9/16);return u.replace(/([?&])w=\d+/,'$1w='+w).replace(/([?&])h=\d+/,'$1h='+h);}return u.replace(/\/s\d+(-c)?\//,'/s'+w+'/').replace(/=s\d+(-c)?(?=$|&)/,'=s'+w);}
   function bigImg(u){ if(!u) return ''; return u.replace(/\/s72(-c)?\//,'/s640/').replace(/=s72(-c)?/,'=s640'); }
   function entry2post(e){
     var link='';for(var i=0;i<e.link.length;i++){if(e.link[i].rel==='alternate'){link=e.link[i].href;break;}}
     var img=e['media$thumbnail']?bigImg(e['media$thumbnail'].url):'';
-    if(!img&&e.content){var m=/<img[^>]+src=["']([^"']+)["']/i.exec(e.content.$t);if(m)img=m[1];}
+    if(!img&&e.content){var m=/<img[^>]+src=["']([^"']+)["']/i.exec(e.content.$t);if(m)img=m[1].replace(/&amp;/g,'&');}
     var snip=plainText(e.summary?e.summary.$t:(e.content?e.content.$t:'')).replace(/^In short:\s*/i,'');if(snip.length>170){snip=snip.slice(0,170).replace(/\s+\S*$/,'')+'\u2026';}
     var labels=(e.category||[]).map(function(c){return c.term;});
     var primary=primaryLabel(labels);
