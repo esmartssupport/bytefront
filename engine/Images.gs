@@ -236,3 +236,18 @@ function replaceLaunchImages() {
 }
 
 function addMissingPhotosRecent() { return addMissingPhotos(true); }
+
+/** One-off 2026-12-18: the Google Finance post got an unsuitable Wikimedia photo; pick a new one for an explicit query. */
+function fixFinancePhoto() {
+  var res = [];
+  rows_('Published').filter(function (r) { return /Google Finance launches/i.test(String(r.title)); }).forEach(function (r) {
+    var post = bloggerApi_('get', '/posts/' + r.post_id);
+    var content = String(post.content || '').replace(/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/, '');
+    var p = null, qs = ['stock chart smartphone', 'stock market chart', 'financial chart screen', 'smartphone hand'];
+    for (var k = 0; k < qs.length && !p; k++) p = pexelsPhoto_(qs[k]) || openversePhoto_(qs[k]) || commonsPhoto_(qs[k]);
+    bloggerApi_('patch', '/posts/' + r.post_id, { content: (p ? photoFigure_(Object.assign(p, { alt: 'Stock market chart on a screen' })) : '') + content });
+    setCell_('Published', r._row, 'photo_id', p ? p.id : '');
+    res.push(r.title + ' => ' + (p ? p.id + ' ' + p.credit_url : 'NO PHOTO (figure removed)'));
+  });
+  log_('Images', 'INFO', 'fixFinancePhoto', res); Logger.log(res.join('\n')); return res;
+}

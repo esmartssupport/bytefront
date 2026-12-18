@@ -71,7 +71,8 @@ function publishRepoTools() {
       if (POLICY_BLOCK.test(t.title)) { res.push(slug + ' blocked by policy check'); return; }
       var ex = pages.filter(function (p) { return re.test(p.url || ''); })[0];
       if (ex) { bloggerApi_('patch', '/pages/' + ex.id, { title: t.title, content: t.html }); res.push(slug + ' updated ' + ex.url); return; }
-      var np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html });
+      var np; try { np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html }); } catch (e1) { if (!/429/.test(String(e1))) throw e1; Utilities.sleep(45000); np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html }); }
+      Utilities.sleep(4000);
       bloggerApi_('patch', '/pages/' + np.id, { title: t.title });
       res.push(slug + (re.test(np.url || '') ? ' created ' : ' created with UNEXPECTED address ') + np.url);
     } catch (e) { res.push(slug + ' ERROR ' + e); }

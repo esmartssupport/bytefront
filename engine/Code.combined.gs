@@ -1,4 +1,4 @@
-/** ByteFront Engine v2.3 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.4 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 /** Run once from the editor to grant every permission the engine needs (shows Google's consent screen for any that are missing). */
 function authorizeAll() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return 'all scopes granted'; }
@@ -955,6 +955,21 @@ function replaceLaunchImages() {
 
 function addMissingPhotosRecent() { return addMissingPhotos(true); }
 
+/** One-off 2026-12-18: the Google Finance post got an unsuitable Wikimedia photo; pick a new one for an explicit query. */
+function fixFinancePhoto() {
+  var res = [];
+  rows_('Published').filter(function (r) { return /Google Finance launches/i.test(String(r.title)); }).forEach(function (r) {
+    var post = bloggerApi_('get', '/posts/' + r.post_id);
+    var content = String(post.content || '').replace(/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/, '');
+    var p = null, qs = ['stock chart smartphone', 'stock market chart', 'financial chart screen', 'smartphone hand'];
+    for (var k = 0; k < qs.length && !p; k++) p = pexelsPhoto_(qs[k]) || openversePhoto_(qs[k]) || commonsPhoto_(qs[k]);
+    bloggerApi_('patch', '/posts/' + r.post_id, { content: (p ? photoFigure_(Object.assign(p, { alt: 'Stock market chart on a screen' })) : '') + content });
+    setCell_('Published', r._row, 'photo_id', p ? p.id : '');
+    res.push(r.title + ' => ' + (p ? p.id + ' ' + p.credit_url : 'NO PHOTO (figure removed)'));
+  });
+  log_('Images', 'INFO', 'fixFinancePhoto', res); Logger.log(res.join('\n')); return res;
+}
+
 // ===== Publish.gs =====
 /** Agent 10 — Blogger Publishing (official Blogger API v3, authorised with the owner's own account) */
 
@@ -1330,7 +1345,8 @@ function publishRepoTools() {
       if (POLICY_BLOCK.test(t.title)) { res.push(slug + ' blocked by policy check'); return; }
       var ex = pages.filter(function (p) { return re.test(p.url || ''); })[0];
       if (ex) { bloggerApi_('patch', '/pages/' + ex.id, { title: t.title, content: t.html }); res.push(slug + ' updated ' + ex.url); return; }
-      var np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html });
+      var np; try { np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html }); } catch (e1) { if (!/429/.test(String(e1))) throw e1; Utilities.sleep(45000); np = bloggerApi_('post', '/pages', { title: t.url_title, content: t.html }); }
+      Utilities.sleep(4000);
       bloggerApi_('patch', '/pages/' + np.id, { title: t.title });
       res.push(slug + (re.test(np.url || '') ? ' created ' : ' created with UNEXPECTED address ') + np.url);
     } catch (e) { res.push(slug + ' ERROR ' + e); }
