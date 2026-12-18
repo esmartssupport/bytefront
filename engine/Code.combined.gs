@@ -1,4 +1,4 @@
-/** ByteFront Engine v2.2 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.2.1 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 /** Run once from the editor to grant every permission the engine needs (shows Google's consent screen for any that are missing). */
 function authorizeAll() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return 'all scopes granted'; }
@@ -789,32 +789,76 @@ function openversePhoto_(query) {
   return null;
 }
 
-/** Wikimedia Commons (no key): freely licensed landscape photos, credited with author + licence. Used when Openverse is rate-limited. */
+/** Wikimedia Commons (no key): freely licensed modern photos, credited with author + licence. Used when Openverse is rate-limited.
+ *  Strict: the file title must contain the searched words, the photo must be a modern camera photo (EXIF date 2005+),
+ *  and illustrations, scans, maps, logos and portraits are skipped, so a weak match returns null instead of an odd picture. */
 function commonsPhoto_(query) {
-  var words = query.split(' '), tries = [query];
-  if (words.length > 2) tries.push(words.slice(0, 2).join(' '));
+  var stop = /^(the|and|with|for|from|into|using|over|under|new|data|google|openai|microsoft|apple|meta|app|apps|ai)$/i;
+  var words = String(query).toLowerCase().split(/\s+/).filter(function (w) { return w.length >= 3 && !stop.test(w); });
+  if (!words.length) return null;
+  var tries = [];
+  for (var i = 0; i + 1 < words.length && tries.length < 3; i++) tries.push([words[i], words[i + 1]]);
+  if (!tries.length) tries.push([words[0]]);
   var used = usedPhotoIds_();
+  var bad = /\b(painting|illustration|drawing|cover|poster|magazine|puck|engraving|lithograph|cartoon|comic|map|logo|diagram|chart|screenshot|icon|flag|portrait|museum|stamp|postcard|scan|book|page|plate|sketch|art|mural|sculpture|statue|coat of arms|svg)\b/i;
   for (var t = 0; t < tries.length; t++) {
     try {
-      var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=25&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1600&gsrsearch=' + encodeURIComponent(tries[t] + ' filetype:bitmap'),
+      var q = tries[t].map(function (w) { return 'intitle:' + w; }).join(' ') + ' filetype:bitmap';
+      var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1600&gsrsearch=' + encodeURIComponent(q),
         { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/2.2 (https://bytefront.blogspot.com)' } });
       if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Commons HTTP ' + r.getResponseCode()); continue; }
       var pages = (JSON.parse(r.getContentText()).query || {}).pages || {};
       var list = Object.keys(pages).map(function (k) { return pages[k]; }).sort(function (a, b) { return (a.index || 0) - (b.index || 0); });
-      for (var i = 0; i < list.length; i++) {
-        var ii = (list[i].imageinfo || [])[0]; if (!ii || ii.mime !== 'image/jpeg' || !ii.thumburl) continue;
+      for (var j = 0; j < list.length; j++) {
+        var ii = (list[j].imageinfo || [])[0]; if (!ii || ii.mime !== 'image/jpeg' || !ii.thumburl) continue;
         if ((ii.width || 0) < 1400 || ii.width < ii.height * 1.25 || ii.width > ii.height * 2.2) continue;
         var md = ii.extmetadata || {}, lic = String((md.LicenseShortName || {}).value || '');
         if (!/^(CC0|Public domain|CC BY( |-)\d|CC BY-SA( |-)\d)/i.test(lic)) continue;
-        var title = String(list[i].title || '').replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/[_-]+/g, ' ');
-        if (/\b(logo|map|diagram|chart|screenshot|icon|flag|portrait|18\d\d|19[0-6]\d)\b/i.test(title)) continue;   // want a plain modern photo
-        var id = 'commons:' + list[i].pageid; if (used.indexOf(id) > -1) continue;
+        var title = String(list[j].title || '').replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/[_-]+/g, ' ');
+        if (bad.test(title)) continue;
+        var y = /(\d{4})/.exec(String((md.DateTimeOriginal || {}).value || '').replace(/<[^>]+>/g, ''));
+        if (!y || Number(y[1]) < 2005) continue;                       // modern camera photos only
+        var id = 'commons:' + list[j].pageid; if (used.indexOf(id) > -1) continue;
         var artist = String((md.Artist || {}).value || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Wikimedia Commons contributor';
         return { id: id, src: ii.thumburl, alt: title, credit_name: artist, credit_url: ii.descriptionurl, source: 'Wikimedia Commons', license: lic };
       }
     } catch (e) { log_('Images', 'WARN', 'Commons failed', { error: String(e) }); }
   }
   return null;
+}
+
+/** The photo query an article was written with (falls back to the first words of the topic). */
+function photoQueryFor_(q) {
+  try { var art = JSON.parse(readFile_(q.draft_json_file)); if (art.image_query) return { q: art.image_query, alt: art.image_alt || '' }; } catch (e) {}
+  return { q: String(q.topic).replace(/[^A-Za-z ]+/g, ' ').split(/\s+/).slice(0, 3).join(' '), alt: '' };
+}
+
+/** Dry run: log which photo would be chosen for each query, without changing any post. */
+function testPhotoSearch() {
+  ['city intersection traffic light', 'scientist laboratory microscope biology', 'smartphone stock market app', 'laptop desk'].forEach(function (q) {
+    var p = commonsPhoto_(q);
+    log_('Images', 'INFO', 'test ' + q, p ? { title: p.alt, by: p.credit_name, lic: p.license, url: p.credit_url } : { none: true });
+  });
+}
+
+/** Replace Wikimedia photos picked by the first (too loose) Commons search on 2026-12-18. */
+function replaceCommonsPhotos() {
+  var res = [];
+  rows_('Published').filter(function (r) { return /^commons:/.test(String(r.photo_id || '')); }).forEach(function (r) {
+    try {
+      var q = rows_('Queue').filter(function (x) { return String(x.blogger_post_id) === String(r.post_id); })[0] || { topic: r.title };
+      var pq = photoQueryFor_(q);
+      setCell_('Published', r._row, 'photo_id', 'replaced:' + r.photo_id);
+      var post = bloggerApi_('get', '/posts/' + r.post_id);
+      var content = String(post.content || '').replace(/^\s*<figure class="bf-featured">[\s\S]*?<\/figure>/, '');
+      var p = findPhoto_(pq.q, pq.alt);
+      bloggerApi_('patch', '/posts/' + r.post_id, { content: (p ? photoFigure_(p) : '') + content });
+      if (p) setCell_('Published', r._row, 'photo_id', p.id);
+      res.push(r.title + ' => ' + (p ? p.alt + ' (' + p.source + ')' : 'NO PHOTO (removed)'));
+    } catch (e) { res.push(r.title + ' ERROR ' + e); }
+  });
+  log_('Images', 'INFO', 'replaceCommonsPhotos', res);
+  return res;
 }
 
 /** Add a real featured photo to engine drafts that were saved without one (e.g. before a photo source was available). */
@@ -871,7 +915,7 @@ function addMissingPhotos(recentOnly) {
     try {
       var post = bloggerApi_('get', '/posts/' + q.blogger_post_id);
       if (/<figure class="bf-featured">\s*<img/i.test(post.content || '') || /^\s*<img/i.test(post.content || '')) return;
-      var p = findPhoto_(String(q.topic).replace(/[^A-Za-z ]+/g, ' ').split(/\s+/).slice(0, 3).join(' '), '');
+      var pq = photoQueryFor_(q), p = findPhoto_(pq.q, pq.alt);
       if (!p) { log_('Images', 'WARN', 'No photo for live post ' + q.id); return; }
       bloggerApi_('patch', '/posts/' + q.blogger_post_id, { content: photoFigure_(p) + post.content });
       rows_('Published').forEach(function (r) { if (String(r.post_id) === String(q.blogger_post_id)) setCell_('Published', r._row, 'photo_id', p.id); });
