@@ -8,7 +8,9 @@ var SHEETS = {
   Log: ['time', 'agent', 'level', 'message', 'details'],
   Dashboard: ['metric', 'value', 'updated'],
   Reports: ['date', 'type', 'report'],
-  Approvals: ['queue_id', 'title', 'reason', 'post_url', 'decision (approve/reject)', 'decided']
+  Approvals: ['queue_id', 'title', 'reason', 'post_url', 'decision (approve/reject)', 'decided'],
+  Indexing: ['url', 'verdict', 'coverage', 'last_crawl', 'checked'],
+  Alerts: ['time', 'issues', 'details']
 };
 
 function sheet_(name) {

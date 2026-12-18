@@ -30,6 +30,8 @@ function tick() {
     if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
     if (hour % 3 === 1) stages.push(['Photos', addMissingPhotosRecent]);   // retry photos for posts published without one (photo API was rate-limited)
     stages.push(['Sync', syncPublished]);
+    if (hour === 6) stages.push(['Indexing', runIndexCheck]);             // daily, read-only URL Inspection API
+    stages.push(['Health', runHealth]);
     stages.forEach(function (s) {
       if (Date.now() - tickStart > 200000 && /Writer|FactCheck|Publisher|Research|Keywords|SEO|Maintenance/.test(s[0])) return;   // stay inside the 6-minute limit; the rest runs next hour
       for (var attempt = 1; attempt <= (s[0] === 'Writer' ? 1 : 2); attempt++) {

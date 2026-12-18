@@ -63,7 +63,10 @@ var TOOL_LINKS = ['FREE BYTEFRONT TOOLS (use AT MOST ONE of these as an internal
   'Image Compressor (image size, web performance) | https://bytefront.blogspot.com/p/compress-image.html',
   'QR Code Generator (QR codes, Wi-Fi sharing) | https://bytefront.blogspot.com/p/qr-code-generator.html',
   'Merge PDF (PDF documents) | https://bytefront.blogspot.com/p/merge-pdf.html',
-  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html'].join('\n');
+  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html',
+  'UTM Builder (campaign links, analytics) | https://bytefront.blogspot.com/p/utm-builder.html',
+  'Meta Tag Generator (SEO tags, link previews) | https://bytefront.blogspot.com/p/meta-tag-generator.html',
+  'Text Cleaner (tidying copied text) | https://bytefront.blogspot.com/p/text-cleaner.html'].join('\n');
 
 function writerPrompt_(q, research, internal) {
   return [

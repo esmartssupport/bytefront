@@ -1,4 +1,4 @@
-/** ByteFront Engine v2.5 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.6 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
 /** Run once from the editor to grant every permission the engine needs (shows Google's consent screen for any that are missing). */
 function authorizeAll() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return 'all scopes granted'; }
@@ -86,7 +86,9 @@ var SHEETS = {
   Log: ['time', 'agent', 'level', 'message', 'details'],
   Dashboard: ['metric', 'value', 'updated'],
   Reports: ['date', 'type', 'report'],
-  Approvals: ['queue_id', 'title', 'reason', 'post_url', 'decision (approve/reject)', 'decided']
+  Approvals: ['queue_id', 'title', 'reason', 'post_url', 'decision (approve/reject)', 'decided'],
+  Indexing: ['url', 'verdict', 'coverage', 'last_crawl', 'checked'],
+  Alerts: ['time', 'issues', 'details']
 };
 
 function sheet_(name) {
@@ -386,7 +388,10 @@ var TOOL_LINKS = ['FREE BYTEFRONT TOOLS (use AT MOST ONE of these as an internal
   'Image Compressor (image size, web performance) | https://bytefront.blogspot.com/p/compress-image.html',
   'QR Code Generator (QR codes, Wi-Fi sharing) | https://bytefront.blogspot.com/p/qr-code-generator.html',
   'Merge PDF (PDF documents) | https://bytefront.blogspot.com/p/merge-pdf.html',
-  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html'].join('\n');
+  'JSON Formatter (JSON, developer APIs) | https://bytefront.blogspot.com/p/json-formatter.html',
+  'UTM Builder (campaign links, analytics) | https://bytefront.blogspot.com/p/utm-builder.html',
+  'Meta Tag Generator (SEO tags, link previews) | https://bytefront.blogspot.com/p/meta-tag-generator.html',
+  'Text Cleaner (tidying copied text) | https://bytefront.blogspot.com/p/text-cleaner.html'].join('\n');
 
 function writerPrompt_(q, research, internal) {
   return [
@@ -1196,6 +1201,62 @@ function buildReport_(type) {
   return rep;
 }
 
+
+/** Health check, every tick. Writes a plain status line to the Dashboard and a row to the Alerts sheet when something needs attention.
+ *  No email is sent: the script has no mail permission, and adding one needs the owner to approve a new consent screen. */
+function runHealth() {
+  var now = Date.now(), H = 3600000, issues = [];
+  var logs = rows_('Log').filter(function (r) { return r.time && now - new Date(r.time).getTime() < 24 * H; });
+  var errs = logs.filter(function (r) { return r.level === 'ERROR'; });
+  if (errs.length >= 3) issues.push(errs.length + ' errors in 24h (latest: ' + String(errs[errs.length - 1].agent) + ' - ' + String(errs[errs.length - 1].message).slice(0, 80) + ')');
+  var pub = rows_('Log').filter(function (r) { return r.agent === 'Publisher' && /^posted /.test(String(r.message)); });
+  var last = pub.length ? new Date(pub[pub.length - 1].time).getTime() : 0;
+  var hrs = last ? Math.round((now - last) / H) : -1;
+  dash_('Last successful publish', last ? new Date(last) : 'never');
+  if (!cfg_('paused', false) && (hrs < 0 || hrs > 40)) issues.push('no article published for ' + (hrs < 0 ? 'ever' : hrs + ' hours'));
+  var q = rows_('Queue'), stuck = q.filter(function (r) { return /^(writing|checking|publishing)$/.test(r.status) && r.updated && now - new Date(r.updated).getTime() > 3 * H; }).length;
+  if (stuck) issues.push(stuck + ' queue item(s) stuck mid-stage for over 3 hours');
+  var cand = q.filter(function (r) { return r.status === 'candidate'; }).length;
+  if (!cand) issues.push('no candidate topics in the queue');
+  var quota = logs.filter(function (r) { return /quota|429|RESOURCE_EXHAUSTED/i.test(String(r.message) + String(r.details)) && r.agent !== 'Images'; }).length;
+  if (quota >= 5) issues.push('free API quota hit ' + quota + ' times in 24h (engine waits for reset; no paid fallback)');
+  var status = issues.length ? 'ATTENTION: ' + issues.join(' | ') : 'OK';
+  var prev = PropertiesService.getScriptProperties().getProperty('HEALTH_LAST') || '';
+  dash_('Automation health', status);
+  if (issues.length && status !== prev) { sheet_('Alerts').appendRow([new Date(), issues.length, issues.join(' | ')]); log_('Health', 'WARN', 'Health check needs attention', issues); }
+  if (!issues.length && prev && prev !== 'OK') log_('Health', 'INFO', 'Health back to OK');
+  PropertiesService.getScriptProperties().setProperty('HEALTH_LAST', status);
+  return status;
+}
+
+/** Daily index check with the Search Console URL Inspection API (read-only). Inspects up to 25 URLs per run, oldest-checked first, and records Google's verdict. */
+function runIndexCheck() {
+  var site = cfg_('gsc_site', BF.BLOG_URL + '/') || BF.BLOG_URL + '/';
+  var urls = [BF.BLOG_URL + '/'];
+  ['/sitemap.xml', '/sitemap-pages.xml'].forEach(function (p) {
+    try { var x = UrlFetchApp.fetch(BF.BLOG_URL + p, { muteHttpExceptions: true }).getContentText(); (x.match(/<loc>([^<]+)<\/loc>/g) || []).forEach(function (l) { var u = l.replace(/<\/?loc>/g, ''); if (!/sitemap\.xml/.test(u) && urls.indexOf(u) < 0) urls.push(u); }); } catch (e) {}
+  });
+  var sh = sheet_('Indexing'), data = sh.getDataRange().getValues(), rowOf = {};
+  for (var i = 1; i < data.length; i++) rowOf[data[i][0]] = { row: i + 1, checked: data[i][4] ? new Date(data[i][4]).getTime() : 0 };
+  urls.sort(function (a, b) { return ((rowOf[a] || {}).checked || 0) - ((rowOf[b] || {}).checked || 0); });
+  var done = 0, indexed = 0, err = '';
+  urls.slice(0, 25).forEach(function (u) {
+    if (err) return;
+    var r = UrlFetchApp.fetch('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, payload: JSON.stringify({ inspectionUrl: u, siteUrl: site }) });
+    if (r.getResponseCode() !== 200) { err = 'URL Inspection ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200); return; }
+    var s = (JSON.parse(r.getContentText()).inspectionResult || {}).indexStatusResult || {};
+    var vals = [u, s.verdict || '', s.coverageState || '', s.lastCrawlTime || '', new Date()];
+    if (rowOf[u]) sh.getRange(rowOf[u].row, 1, 1, 5).setValues([vals]); else sh.appendRow(vals);
+    done++; Utilities.sleep(300);
+  });
+  var all = sh.getDataRange().getValues().slice(1);
+  indexed = all.filter(function (r) { return r[1] === 'PASS'; }).length;
+  dash_('Indexed pages (URL Inspection)', indexed + ' of ' + all.length + ' checked URLs');
+  log_('SEO', err ? 'ERROR' : 'INFO', 'Index check', { inspected: done, indexed: indexed, known: all.length, error: err });
+  if (err) throw new Error(err);
+  return indexed + '/' + all.length;
+}
+
 // ===== Manager.gs =====
 /** Agent 1 — Master Website Manager: orchestration, schedules, controls, reports */
 
@@ -1229,6 +1290,8 @@ function tick() {
     if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
     if (hour % 3 === 1) stages.push(['Photos', addMissingPhotosRecent]);   // retry photos for posts published without one (photo API was rate-limited)
     stages.push(['Sync', syncPublished]);
+    if (hour === 6) stages.push(['Indexing', runIndexCheck]);             // daily, read-only URL Inspection API
+    stages.push(['Health', runHealth]);
     stages.forEach(function (s) {
       if (Date.now() - tickStart > 200000 && /Writer|FactCheck|Publisher|Research|Keywords|SEO|Maintenance/.test(s[0])) return;   // stay inside the 6-minute limit; the rest runs next hour
       for (var attempt = 1; attempt <= (s[0] === 'Writer' ? 1 : 2); attempt++) {
