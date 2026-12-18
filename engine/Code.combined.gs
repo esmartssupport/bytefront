@@ -1,5 +1,7 @@
-/** ByteFront Engine v2.1 — generated 2026-12-16. Source files: engine/*.gs in the project repo. */
+/** ByteFront Engine v2.2 — generated 2026-12-18. Source files: engine/*.gs in the project repo. */
 var SPREADSHEET_ID = '1RFapKTdQfPA-xtsX7uXLjE-MfPMGfD-75K9zl39_AyQ';
+/** Run once from the editor to grant every permission the engine needs (shows Google's consent screen for any that are missing). */
+function authorizeAll() { ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); return 'all scopes granted'; }
 function ss_() { return SpreadsheetApp.openById(SPREADSHEET_ID); }
 
 // ===== Config.gs =====
@@ -731,13 +733,13 @@ function pexelsKey_() { return PropertiesService.getScriptProperties().getProper
 function findPhoto_(query, altText) {
   query = String(query || '').replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!query) return null;
-  var p = pexelsPhoto_(query) || openversePhoto_(query);
+  var p = pexelsPhoto_(query) || openversePhoto_(query) || commonsPhoto_(query);
   if (!p) {   // generic but still real and relevant fallback, so no article goes out without a photo
     var t = (query + ' ' + (altText || '')).toLowerCase();
     var fb = /secur|passkey|password|phish|privacy|scam|hack|fingerprint|lock/.test(t) ? ['padlock keyboard', 'laptop security'] :
       /phone|mobile|app\b|android|iphone/.test(t) ? ['smartphone hand', 'smartphone desk'] :
       /data|chart|analytic|research|study/.test(t) ? ['laptop charts', 'data center'] : ['laptop desk', 'computer keyboard'];
-    for (var i = 0; i < fb.length && !p; i++) p = pexelsPhoto_(fb[i]) || openversePhoto_(fb[i]);
+    for (var i = 0; i < fb.length && !p; i++) p = pexelsPhoto_(fb[i]) || openversePhoto_(fb[i]) || commonsPhoto_(fb[i]);
     if (p) altText = '';   // the photo no longer matches the specific alt text: use the photo's own title
   }
   if (p) p.alt = altText || p.alt || query;
@@ -769,6 +771,7 @@ function openversePhoto_(query) {
     try {
       var r = UrlFetchApp.fetch('https://api.openverse.org/v1/images/?page_size=20&license=cc0,by&category=photograph&aspect_ratio=wide&size=large&q=' + encodeURIComponent(tries[t]),
         { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/1.0 (bytefront.blogspot.com)' } });
+      if (r.getResponseCode() === 429) { log_('Images', 'WARN', 'Openverse rate-limited (429), using Wikimedia Commons instead'); return null; }   // do not hammer a rate-limited API
       if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Openverse HTTP ' + r.getResponseCode()); continue; }
       var res = (JSON.parse(r.getContentText()).results || []).filter(function (x) {
         return (x.width || 0) >= 1200 && x.width > x.height && x.url && !/\.(svg|gif|tiff?)(\?|$)/i.test(x.url) && used.indexOf('openverse:' + x.id) < 0;
@@ -782,6 +785,34 @@ function openversePhoto_(query) {
       return { id: 'openverse:' + x.id, src: src, alt: x.title || query, credit_name: x.creator || x.source, credit_url: x.foreign_landing_url,
         source: x.source || 'Openverse', license: ((x.license || '').toUpperCase() + ' ' + (x.license_version || '')).trim() };
     } catch (e) { log_('Images', 'WARN', 'Openverse failed', { error: String(e) }); }
+  }
+  return null;
+}
+
+/** Wikimedia Commons (no key): freely licensed landscape photos, credited with author + licence. Used when Openverse is rate-limited. */
+function commonsPhoto_(query) {
+  var words = query.split(' '), tries = [query];
+  if (words.length > 2) tries.push(words.slice(0, 2).join(' '));
+  var used = usedPhotoIds_();
+  for (var t = 0; t < tries.length; t++) {
+    try {
+      var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=25&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1600&gsrsearch=' + encodeURIComponent(tries[t] + ' filetype:bitmap'),
+        { muteHttpExceptions: true, headers: { 'User-Agent': 'ByteFrontEngine/2.2 (https://bytefront.blogspot.com)' } });
+      if (r.getResponseCode() !== 200) { log_('Images', 'WARN', 'Commons HTTP ' + r.getResponseCode()); continue; }
+      var pages = (JSON.parse(r.getContentText()).query || {}).pages || {};
+      var list = Object.keys(pages).map(function (k) { return pages[k]; }).sort(function (a, b) { return (a.index || 0) - (b.index || 0); });
+      for (var i = 0; i < list.length; i++) {
+        var ii = (list[i].imageinfo || [])[0]; if (!ii || ii.mime !== 'image/jpeg' || !ii.thumburl) continue;
+        if ((ii.width || 0) < 1400 || ii.width < ii.height * 1.25 || ii.width > ii.height * 2.2) continue;
+        var md = ii.extmetadata || {}, lic = String((md.LicenseShortName || {}).value || '');
+        if (!/^(CC0|Public domain|CC BY( |-)\d|CC BY-SA( |-)\d)/i.test(lic)) continue;
+        var title = String(list[i].title || '').replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/[_-]+/g, ' ');
+        if (/\b(logo|map|diagram|chart|screenshot|icon|flag|portrait|18\d\d|19[0-6]\d)\b/i.test(title)) continue;   // want a plain modern photo
+        var id = 'commons:' + list[i].pageid; if (used.indexOf(id) > -1) continue;
+        var artist = String((md.Artist || {}).value || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Wikimedia Commons contributor';
+        return { id: id, src: ii.thumburl, alt: title, credit_name: artist, credit_url: ii.descriptionurl, source: 'Wikimedia Commons', license: lic };
+      }
+    } catch (e) { log_('Images', 'WARN', 'Commons failed', { error: String(e) }); }
   }
   return null;
 }
@@ -833,9 +864,10 @@ function featuredImage_(art) {
 }
 
 /** Add a real photo to live engine/guide posts that were published without one. */
-function addMissingPhotos() {
+function addMissingPhotos(recentOnly) {
   var n = 0;
-  rows_('Queue').filter(function (q) { return q.status === 'published' && q.blogger_post_id; }).forEach(function (q) {
+  rows_('Queue').filter(function (q) { return q.status === 'published' && q.blogger_post_id && (recentOnly !== true || (q.updated && Date.now() - new Date(q.updated).getTime() < 3 * 86400000)); }).forEach(function (q) {
+    if (n >= 3 && recentOnly === true) return;
     try {
       var post = bloggerApi_('get', '/posts/' + q.blogger_post_id);
       if (/<figure class="bf-featured">\s*<img/i.test(post.content || '') || /^\s*<img/i.test(post.content || '')) return;
@@ -876,6 +908,8 @@ function replaceLaunchImages() {
   });
   return n + ' posts updated';
 }
+
+function addMissingPhotosRecent() { return addMissingPhotos(true); }
 
 // ===== Publish.gs =====
 /** Agent 10 — Blogger Publishing (official Blogger API v3, authorised with the owner's own account) */
@@ -1122,6 +1156,7 @@ function tick() {
     }
     if (hour % 4 === 0) stages.push(['Monitor', runMonitor]);              // 6x/day
     if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
+    if (hour % 3 === 1) stages.push(['Photos', addMissingPhotosRecent]);   // retry photos for posts published without one (photo API was rate-limited)
     stages.push(['Sync', syncPublished]);
     stages.forEach(function (s) {
       if (Date.now() - tickStart > 200000 && /Writer|FactCheck|Publisher|Research|Keywords|SEO|Maintenance/.test(s[0])) return;   // stay inside the 6-minute limit; the rest runs next hour

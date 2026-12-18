@@ -28,6 +28,7 @@ function tick() {
     }
     if (hour % 4 === 0) stages.push(['Monitor', runMonitor]);              // 6x/day
     if (hour === 5) { stages.push(['SEO', runSearchConsole]); stages.push(['Maintenance', runRefreshScan]); stages.push(['AdSense', runAdsenseReadiness]); }
+    if (hour % 3 === 1) stages.push(['Photos', addMissingPhotosRecent]);   // retry photos for posts published without one (photo API was rate-limited)
     stages.push(['Sync', syncPublished]);
     stages.forEach(function (s) {
       if (Date.now() - tickStart > 200000 && /Writer|FactCheck|Publisher|Research|Keywords|SEO|Maintenance/.test(s[0])) return;   // stay inside the 6-minute limit; the rest runs next hour
